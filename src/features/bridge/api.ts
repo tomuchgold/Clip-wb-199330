@@ -1,0 +1,13 @@
+import { cmd } from "../../shared/lib/ipc";
+import type { Block } from "../compose/types";
+
+export const bridgeApi = {
+  insertItemAsBlock: (itemId: number, pageId: number) =>
+    cmd<Block>("bridge_insert_item_as_block", { itemId, pageId }),
+  exportHtml: (pageId: number, outputPath: string) =>
+    cmd<string>("bridge_export_html", { pageId, outputPath }),
+  exportPdf: (pageId: number, outputPath: string) =>
+    cmd<string>("bridge_export_pdf", { pageId, outputPath }),
+  copyPageToClipboard: (pageId: number) =>
+    cmd<void>("bridge_copy_page_to_clipboard", { pageId }),
+};

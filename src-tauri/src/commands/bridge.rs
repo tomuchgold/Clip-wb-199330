@@ -1,0 +1,48 @@
+use crate::bridge::snapshot::BridgeService;
+use crate::compose::types::Block;
+use crate::error::AppResult;
+use crate::state::AppState;
+use tauri::State;
+
+#[tauri::command]
+pub async fn bridge_insert_item_as_block(
+    item_id: i64,
+    page_id: i64,
+    state: State<'_, AppState>,
+) -> AppResult<Block> {
+    BridgeService::new(state.pool.clone(), state.app_data_dir.clone())
+        .insert_item_as_block(item_id, page_id)
+        .await
+}
+
+#[tauri::command]
+pub async fn bridge_export_html(
+    page_id: i64,
+    output_path: String,
+    state: State<'_, AppState>,
+) -> AppResult<String> {
+    BridgeService::new(state.pool.clone(), state.app_data_dir.clone())
+        .export_html(page_id, std::path::Path::new(&output_path))
+        .await
+}
+
+#[tauri::command]
+pub async fn bridge_export_pdf(
+    page_id: i64,
+    output_path: String,
+    state: State<'_, AppState>,
+) -> AppResult<String> {
+    BridgeService::new(state.pool.clone(), state.app_data_dir.clone())
+        .export_pdf(page_id, std::path::Path::new(&output_path))
+        .await
+}
+
+#[tauri::command]
+pub async fn bridge_copy_page_to_clipboard(
+    page_id: i64,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    BridgeService::new(state.pool.clone(), state.app_data_dir.clone())
+        .copy_page_to_clipboard(page_id)
+        .await
+}

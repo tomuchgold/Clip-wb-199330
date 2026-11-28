@@ -1,0 +1,96 @@
+use serde::{Deserialize, Serialize};
+use std::str::FromStr;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockType {
+    Text,
+    Image,
+    Divider,
+}
+
+impl BlockType {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BlockType::Text => "text",
+            BlockType::Image => "image",
+            BlockType::Divider => "divider",
+        }
+    }
+}
+
+impl FromStr for BlockType {
+    type Err = crate::error::AppError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "text" => Ok(BlockType::Text),
+            "image" => Ok(BlockType::Image),
+            "divider" => Ok(BlockType::Divider),
+            other => Err(crate::error::AppError::Invalid(format!(
+                "未知块类型: {other}"
+            ))),
+        }
+    }
+}
+
+impl TryFrom<String> for BlockType {
+    type Error = crate::error::AppError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+impl std::fmt::Display for BlockType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub id: i64,
+    pub title: String,
+    pub sort_order: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Block {
+    pub id: i64,
+    pub page_id: i64,
+    #[serde(rename = "type")]
+    #[sqlx(try_from = "String")]
+    pub kind: BlockType,
+    pub content_text: Option<String>,
+    pub image_path: Option<String>,
+    pub sort_key: f64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewBlock {
+    pub page_id: i64,
+    #[serde(rename = "type")]
+    pub kind: BlockType,
+    pub content_text: Option<String>,
+    pub image_path: Option<String>,
+    pub sort_key: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockSource {
+    pub id: i64,
+    pub block_id: i64,
+    pub clipboard_item_id: Option<i64>,
+    pub source_kind: String,
+    pub source_hash: String,
+    pub source_captured_at: i64,
+    pub created_at: i64,
+}

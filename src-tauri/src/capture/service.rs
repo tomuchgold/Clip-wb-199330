@@ -1,0 +1,187 @@
+use super::{dedup, filter, images, types::*};
+use crate::db::{
+    clipboard_repo::{ClipboardRepository, SqliteClipboardRepository},
+    library_repo::{LibraryRepository, SqliteLibraryRepository},
+    now_ms,
+    settings_repo::{SettingsRepository, SqliteSettingsRepository},
+};
+use crate::error::{AppError, AppResult};
+use crate::events::{
+    CaptureStatePayload, ClipboardCapturedPayload, CAPTURE_STATE_CHANGED, CLIPBOARD_CAPTURED,
+    LIBRARY_CHANGED,
+};
+use crate::library::types::LibraryItem;
+use crate::state::AppState;
+use std::{io::Cursor, path::Path};
+use tauri::{AppHandle, Emitter};
+
+const DEDUP_WINDOW_KEY: &str = "capture.dedupWindowMs";
+
+/// 从系统剪贴板读取一次内容，经去重/过滤后写入素材库。
+pub async fn capture_once(
+    app: &AppHandle,
+    pool: &sqlx::SqlitePool,
+    app_data_dir: &Path,
+) -> AppResult<Option<LibraryItem>> {
+    let now = now_ms();
+    // arboard 句柄不是 Send，限定在代码块内，避免跨越 await。
+    let content = {
+        let mut clipboard =
+            arboard::Clipboard::new().map_err(|e| AppError::Clipboard(e.to_string()))?;
+        read_clipboard(&mut clipboard, now)?
+    };
+    let Some(content) = content else {
+        return Ok(None);
+    };
+
+    let settings = SqliteSettingsRepository::new(pool.clone());
+    let window_ms: i64 = settings
+        .get(DEDUP_WINDOW_KEY)
+        .await?
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1500);
+
+    let clip_repo = SqliteClipboardRepository::new(pool.clone());
+    let library_repo = SqliteLibraryRepository::new(pool.clone());
+
+    if dedup::should_skip_duplicate(now, now, window_ms) {
+        if let Some(existing_id) = clip_repo
+            .find_recent_by_hash(&content.content_hash, now - window_ms)
+            .await?
+        {
+            if let Some(item) = library_repo.get(existing_id).await? {
+                app.emit(
+                    CLIPBOARD_CAPTURED,
+                    ClipboardCapturedPayload {
+                        item: item.clone(),
+                        duplicate: true,
+                    },
+                )?;
+                return Ok(Some(item));
+            }
+        }
+    }
+
+    let image_path = match &content.image_bytes {
+        Some(bytes) => Some(images::save_library_image(app_data_dir, bytes).await?),
+        None => None,
+    };
+    let id = clip_repo.insert_captured(&content, image_path.as_deref()).await?;
+    let item = library_repo
+        .get(id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("clipboard_item #{id}")))?;
+
+    app.emit(
+        CLIPBOARD_CAPTURED,
+        ClipboardCapturedPayload {
+            item: item.clone(),
+            duplicate: false,
+        },
+    )?;
+    app.emit(LIBRARY_CHANGED, ())?;
+    Ok(Some(item))
+}
+
+fn read_clipboard(clipboard: &mut arboard::Clipboard, now: i64) -> AppResult<Option<CapturedContent>> {
+    if let Ok(text) = clipboard.get_text() {
+        if filter::text_ok(&text) {
+            let bytes = text.as_bytes();
+            let byte_size = bytes.len() as i64;
+            let content_hash = dedup::hash_parts(&[b"text", bytes]);
+            return Ok(Some(CapturedContent {
+                kind: CapturedKind::Text,
+                content_text: Some(text),
+                content_html: None,
+                image_bytes: None,
+                mime: Some("text/plain".to_string()),
+                byte_size,
+                content_hash,
+                source_app: None,
+                captured_at: now,
+            }));
+        }
+    }
+
+    if let Ok(image) = clipboard.get_image() {
+        let rgba = image::DynamicImage::ImageRgba8(
+            image::RgbaImage::from_raw(image.width as u32, image.height as u32, image.bytes.as_ref().to_vec())
+                .ok_or_else(|| AppError::Clipboard("剪贴板图片尺寸无效".into()))?,
+        );
+        let mut png = Vec::new();
+        rgba.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)?;
+        if filter::image_ok(&png)? {
+            return Ok(Some(CapturedContent {
+                kind: CapturedKind::Image,
+                content_text: None,
+                content_html: None,
+                image_bytes: Some(png.clone()),
+                mime: Some("image/png".to_string()),
+                byte_size: png.len() as i64,
+                content_hash: dedup::hash_parts(&[b"image", &png]),
+                source_app: None,
+                captured_at: now,
+            }));
+        }
+    }
+    Ok(None)
+}
+
+pub async fn status(state: &AppState) -> AppResult<CaptureStatePayload> {
+    let guard = state.capture.lock().await;
+    Ok(CaptureStatePayload {
+        running: guard.is_some(),
+        paused: guard
+            .as_ref()
+            .map(|c| *c.pause.borrow())
+            .unwrap_or(false),
+    })
+}
+
+pub async fn start(app: &AppHandle, state: &AppState) -> AppResult<CaptureStatePayload> {
+    let mut guard = state.capture.lock().await;
+    if guard.is_none() {
+        *guard = Some(super::watcher::spawn(
+            app.clone(),
+            state.pool.clone(),
+            state.app_data_dir.clone(),
+        ));
+    }
+    let payload = CaptureStatePayload {
+        running: true,
+        paused: false,
+    };
+    app.emit(CAPTURE_STATE_CHANGED, &payload)?;
+    Ok(payload)
+}
+
+pub async fn stop(app: &AppHandle, state: &AppState) -> AppResult<CaptureStatePayload> {
+    let mut guard = state.capture.lock().await;
+    if let Some(controller) = guard.take() {
+        let _ = controller.stop.send(());
+    }
+    let payload = CaptureStatePayload {
+        running: false,
+        paused: false,
+    };
+    app.emit(CAPTURE_STATE_CHANGED, &payload)?;
+    Ok(payload)
+}
+
+pub async fn set_paused(
+    app: &AppHandle,
+    state: &AppState,
+    paused: bool,
+) -> AppResult<CaptureStatePayload> {
+    let guard = state.capture.lock().await;
+    if let Some(controller) = guard.as_ref() {
+        let _ = controller.pause.send(paused);
+    }
+    let payload = CaptureStatePayload {
+        running: guard.is_some(),
+        paused: guard.is_some() && paused,
+    };
+    drop(guard);
+    app.emit(CAPTURE_STATE_CHANGED, &payload)?;
+    Ok(payload)
+}

@@ -1,0 +1,45 @@
+[package]
+name = "clipcraft"
+version = "0.1.0"
+description = "Clipboard-first local composing tool"
+authors = ["ClipCraft"]
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "clipcraft_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# Tauri 2.x 与插件
+tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
+
+# 异步与数据库
+tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros"] }
+sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio", "macros", "migrate"] }
+
+# 剪贴板与媒体
+arboard = "3"
+image = "0.25"
+base64 = "0.22"
+
+# 通用
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde", "clock"] }
+thiserror = "2"
+anyhow = "1"
+maud = "0.27"
+async-trait = "0.1"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
