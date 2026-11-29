@@ -19,6 +19,7 @@ pub trait LibraryRepository: Send + Sync {
     async fn get_many(&self, ids: &[i64]) -> AppResult<Vec<LibraryItem>>;
     async fn set_pin(&self, id: i64, pinned: bool) -> AppResult<bool>;
     async fn soft_delete(&self, id: i64) -> AppResult<bool>;
+    async fn soft_delete_many(&self, ids: &[i64]) -> AppResult<u64>;
     async fn delete_all(&self) -> AppResult<u64>;
 }
 
@@ -101,6 +102,23 @@ impl LibraryRepository for SqliteLibraryRepository {
             .await?
             .rows_affected();
         Ok(rows > 0)
+    }
+
+    async fn soft_delete_many(&self, ids: &[i64]) -> AppResult<u64> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let now = crate::db::now_ms();
+        let mut qb = QueryBuilder::<Sqlite>::new("UPDATE clipboard_items SET deleted_at = ");
+        qb.push_bind(now).push(" WHERE deleted_at IS NULL AND id IN (");
+        {
+            let mut separated = qb.separated(", ");
+            for id in ids {
+                separated.push_bind(*id);
+            }
+        }
+        qb.push(")");
+        Ok(qb.build().execute(&self.pool).await?.rows_affected())
     }
 
     async fn delete_all(&self) -> AppResult<u64> {
