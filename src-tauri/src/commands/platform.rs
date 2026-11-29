@@ -12,15 +12,6 @@ pub fn platform_open_main(app: AppHandle) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn platform_open_compose(app: AppHandle) -> AppResult<()> {
-    if let Some(window) = app.get_webview_window("compose") {
-        window.show()?;
-        window.set_focus()?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
 pub fn platform_autostart_enable(app: AppHandle, enabled: bool) -> AppResult<()> {
     autostart::set_enabled(&app, enabled)
 }
