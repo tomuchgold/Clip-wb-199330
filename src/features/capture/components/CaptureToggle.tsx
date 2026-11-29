@@ -4,7 +4,7 @@ import Button from "../../../shared/ui/Button";
 import { useCaptureStore } from "../store";
 import type { CaptureState } from "../types";
 
-export default function CaptureToggle() {
+export default function CaptureToggle({ compact = false }: { compact?: boolean }) {
   const { state, busy, refresh, toggle, setPaused, captureNow } = useCaptureStore();
 
   useEffect(() => {
@@ -18,22 +18,40 @@ export default function CaptureToggle() {
     return () => unlisten?.();
   }, [refresh]);
 
-  const label = !state.running
-    ? "开启捕获"
-    : state.paused
-      ? "恢复捕获"
-      : "暂停捕获";
+  const statusText = !state.running ? "未开启" : state.paused ? "已暂停" : "捕获中";
+  const dotClass = state.running && !state.paused ? "bg-emerald-500" : "bg-slate-300";
+
+  if (compact) {
+    return (
+      <div className="flex items-center gap-2">
+        <span className={`h-2 w-2 rounded-full ${dotClass}`} />
+        <span className="text-xs text-slate-500">{statusText}</span>
+        {!state.running ? (
+          <button
+            disabled={busy}
+            onClick={() => void toggle()}
+            className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+          >
+            开启
+          </button>
+        ) : (
+          <button
+            onClick={() => void setPaused(!state.paused)}
+            className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100"
+          >
+            {state.paused ? "恢复" : "暂停"}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const label = !state.running ? "开启捕获" : state.paused ? "恢复捕获" : "暂停捕获";
 
   return (
     <div className="flex items-center gap-2">
-      <span
-        className={`h-2.5 w-2.5 rounded-full ${
-          state.running && !state.paused ? "bg-emerald-500" : "bg-slate-300"
-        }`}
-      />
-      <span className="mr-2 text-sm text-slate-600">
-        {state.running ? (state.paused ? "已暂停" : "捕获中") : "未开启"}
-      </span>
+      <span className={`h-2.5 w-2.5 rounded-full ${dotClass}`} />
+      <span className="mr-2 text-sm text-slate-600">{statusText}</span>
       <Button disabled={busy} onClick={() => void toggle()}>
         {label}
       </Button>
