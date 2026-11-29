@@ -7,6 +7,7 @@ use tauri::{
 
 pub fn setup(app: &AppHandle) -> AppResult<()> {
     let open_main = MenuItem::with_id(app, "open_main", "打开素材库", true, None::<&str>)?;
+    let hide_main = MenuItem::with_id(app, "hide_main", "隐藏素材库窗口", true, None::<&str>)?;
     let open_compose = MenuItem::with_id(app, "open_compose", "打开创作窗口", true, None::<&str>)?;
     let toggle_capture =
         MenuItem::with_id(app, "toggle_capture", "暂停 / 恢复捕获", true, None::<&str>)?;
@@ -14,10 +15,18 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
     let quit = MenuItem::with_id(app, "quit", "退出 clip199", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&open_main, &open_compose, &separator, &toggle_capture, &quit],
+        &[
+            &open_main,
+            &hide_main,
+            &open_compose,
+            &separator,
+            &toggle_capture,
+            &quit,
+        ],
     )?;
 
-    // 用窗口图标；缺失时返回错误，由启动流程记录日志并继续，不致命。
+    // 优先使用 tauri.conf.json 里配置的 tray.png；缺失时回退到默认窗口图标。
+    // 两种路径都失败才返回错误，由启动流程记录日志并继续，不致命。
     let icon = app
         .default_window_icon()
         .cloned()
@@ -33,6 +42,11 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();
+                }
+            }
+            "hide_main" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
                 }
             }
             "open_compose" => {
@@ -66,9 +80,15 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
                 ..
             } = event
             {
+                // 像微信一样：左键点击托盘图标在显示/隐藏之间切换。
                 if let Some(window) = tray.app_handle().get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
+                    let visible = window.is_visible().unwrap_or(false);
+                    if visible {
+                        let _ = window.hide();
+                    } else {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
                 }
             }
         })
