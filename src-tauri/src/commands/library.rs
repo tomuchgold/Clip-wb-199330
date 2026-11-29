@@ -41,6 +41,19 @@ pub async fn library_delete(
 }
 
 #[tauri::command]
+pub async fn library_delete_many(
+    app: AppHandle,
+    ids: Vec<i64>,
+    state: State<'_, AppState>,
+) -> AppResult<u64> {
+    let count = LibraryService::new(state.pool.clone()).delete_many(&ids).await?;
+    if count > 0 {
+        app.emit(LIBRARY_CHANGED, ())?;
+    }
+    Ok(count)
+}
+
+#[tauri::command]
 pub async fn library_clear(
     app: AppHandle,
     state: State<'_, AppState>,
