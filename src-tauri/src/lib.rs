@@ -64,6 +64,15 @@ pub fn run() {
                 log(format!("警告: 托盘初始化失败（非致命）: {err}"));
             } else {
                 log("步骤: 托盘就绪");
+                // 托盘建立后主动刷新一次图标，消除与异步 boot 的竞态。
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Some(state) = handle.try_state::<AppState>() {
+                        if let Ok(current) = capture::service::status(state.inner()).await {
+                            platform::tray::set_state(current.running, current.paused);
+                        }
+                    }
+                });
             }
             if let Err(err) = platform::shortcut::register(app.handle()) {
                 log(format!("警告: 全局快捷键注册失败（非致命）: {err}"));
