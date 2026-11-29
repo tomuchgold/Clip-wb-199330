@@ -1,9 +1,64 @@
 use crate::error::{AppError, AppResult};
+use std::sync::{Mutex, OnceLock};
 use tauri::{
+    image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, Wry,
 };
+
+// 三张状态图标在编译期嵌入，避免运行时依赖外部文件路径。
+static ICON_RUNNING: &[u8] = include_bytes!("../../icons/tray-running.png");
+static ICON_PAUSED: &[u8] = include_bytes!("../../icons/tray-paused.png");
+static ICON_STOPPED: &[u8] = include_bytes!("../../icons/tray-stopped.png");
+
+// 全局托盘句柄，供捕获状态变化时切换图标。
+static TRAY: OnceLock<Mutex<Option<TrayIcon<Wry>>>> = OnceLock::new();
+
+fn tray_slot() -> &'static Mutex<Option<TrayIcon<Wry>>> {
+    TRAY.get_or_init(|| Mutex::new(None))
+}
+
+/// 按捕获运行状态切换托盘图标与提示文字。失败仅记录日志，绝不致命。
+pub fn set_state(running: bool, paused: bool) {
+    let bytes: &[u8] = if !running {
+        ICON_STOPPED
+    } else if paused {
+        ICON_PAUSED
+    } else {
+        ICON_RUNNING
+    };
+    let tooltip = if !running {
+        "clip199 · 捕获未开启"
+    } else if paused {
+        "clip199 · 已暂停"
+    } else {
+        "clip199 · 捕获中"
+    };
+
+    let icon = match Image::from_bytes(bytes) {
+        Ok(i) => i,
+        Err(e) => {
+            crate::diagnostics::log(format!("[tray] 图标解码失败: {e}"));
+            return;
+        }
+    };
+
+    let slot = tray_slot();
+    let guard = match slot.lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    if let Some(tray) = guard.as_ref() {
+        if let Err(e) = tray.set_icon(Some(icon)) {
+            crate::diagnostics::log(format!("[tray] 图标切换失败: {e}"));
+        }
+        if let Err(e) = tray.set_tooltip(Some(tooltip)) {
+            crate::diagnostics::log(format!("[tray] 提示切换失败: {e}"));
+        }
+    }
+    // tray 尚未建立时静默跳过，setup 完成后会用初始状态刷新。
+}
 
 pub fn setup(app: &AppHandle) -> AppResult<()> {
     let open_main = MenuItem::with_id(app, "open_main", "打开素材库", true, None::<&str>)?;
@@ -25,14 +80,11 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
         ],
     )?;
 
-    // 优先使用 tauri.conf.json 里配置的 tray.png；缺失时回退到默认窗口图标。
-    // 两种路径都失败才返回错误，由启动流程记录日志并继续，不致命。
-    let icon = app
-        .default_window_icon()
-        .cloned()
-        .ok_or_else(|| AppError::Invalid("应用图标缺失".into()))?;
+    // 初始图标用运行中样式；后续由捕获状态变化驱动切换。
+    let icon = Image::from_bytes(ICON_RUNNING)
+        .map_err(|e| AppError::Invalid(format!("托盘图标解码失败: {e}")))?;
 
-    TrayIconBuilder::<Wry>::new()
+    let tray = TrayIconBuilder::<Wry>::new()
         .icon(icon)
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -93,5 +145,9 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
             }
         })
         .build(app)?;
+
+    if let Ok(mut guard) = tray_slot().lock() {
+        *guard = Some(tray);
+    }
     Ok(())
 }
