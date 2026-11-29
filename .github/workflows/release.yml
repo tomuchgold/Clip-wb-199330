@@ -1,0 +1,106 @@
+name: Release
+
+# 触发方式：
+# 1) 推送 v* 标签，例如 git tag v0.1.0 && git push origin v0.1.0
+# 2) 在 Actions 页面手动触发 workflow_dispatch
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  publish:
+    name: ${{ matrix.name }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            platform: macos-latest
+            args: '--target aarch64-apple-darwin'
+            target: aarch64-apple-darwin
+          - name: macOS (Intel)
+            platform: macos-latest
+            args: '--target x86_64-apple-darwin'
+            target: x86_64-apple-darwin
+          - name: Linux (x64)
+            platform: ubuntu-22.04
+            args: ''
+            target: ''
+          - name: Linux (ARM64)
+            platform: ubuntu-22.04-arm
+            args: ''
+            target: ''
+          - name: Windows (x64)
+            platform: windows-latest
+            args: ''
+            target: ''
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: startsWith(matrix.platform, 'ubuntu-')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            file
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and upload release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # macOS 无证书时使用 ad-hoc 签名，避免 Apple Silicon 下载后提示「已损坏」；
+          # 该变量仅 Tauri 在 macOS 打包阶段读取，其他平台会忽略。
+          APPLE_SIGNING_IDENTITY: '-'
+        with:
+          projectPath: '.'
+          tagName: v__VERSION__
+          releaseName: 'ClipCraft v__VERSION__'
+          releaseBody: |
+            ClipCraft 跨平台发布包。
+
+            - Windows: `.msi` / `.exe` (NSIS)
+            - macOS: `.dmg` / `.app.tar.gz`（Apple Silicon 与 Intel 分别提供）
+            - Linux: `.deb` / `.AppImage` / `.rpm`（x64 与 ARM64）
+
+            所有数据本地存储，不会上传网络。
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
