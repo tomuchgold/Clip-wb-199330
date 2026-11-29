@@ -19,6 +19,7 @@ const initial: CaptureState = {
     reads: 0,
     captures: 0,
     errors: 0,
+    skipped: 0,
     lastError: null,
     lastCaptureAt: null,
     lastCaptureKind: null,
