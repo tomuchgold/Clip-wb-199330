@@ -61,9 +61,8 @@ pub fn set_state(running: bool, paused: bool) {
 }
 
 pub fn setup(app: &AppHandle) -> AppResult<()> {
-    let open_main = MenuItem::with_id(app, "open_main", "打开素材库", true, None::<&str>)?;
-    let hide_main = MenuItem::with_id(app, "hide_main", "隐藏素材库窗口", true, None::<&str>)?;
-    let open_compose = MenuItem::with_id(app, "open_compose", "打开创作窗口", true, None::<&str>)?;
+    let open_main = MenuItem::with_id(app, "open_main", "打开编辑器", true, None::<&str>)?;
+    let hide_main = MenuItem::with_id(app, "hide_main", "隐藏窗口", true, None::<&str>)?;
     let toggle_capture =
         MenuItem::with_id(app, "toggle_capture", "暂停 / 恢复捕获", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
@@ -73,7 +72,6 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
         &[
             &open_main,
             &hide_main,
-            &open_compose,
             &separator,
             &toggle_capture,
             &quit,
@@ -99,12 +97,6 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
             "hide_main" => {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.hide();
-                }
-            }
-            "open_compose" => {
-                if let Some(window) = app.get_webview_window("compose") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
                 }
             }
             "toggle_capture" => {
