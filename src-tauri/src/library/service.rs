@@ -43,6 +43,10 @@ impl LibraryService {
         Ok(())
     }
 
+    pub async fn delete_many(&self, ids: &[i64]) -> AppResult<u64> {
+        self.repo.soft_delete_many(ids).await
+    }
+
     pub async fn clear(&self) -> AppResult<u64> {
         self.repo.delete_all().await
     }
