@@ -11,7 +11,20 @@ type CaptureStore = {
   captureNow: () => Promise<void>;
 };
 
-const initial: CaptureState = { running: false, paused: false };
+const initial: CaptureState = {
+  running: false,
+  paused: false,
+  diagnostics: {
+    alive: false,
+    reads: 0,
+    captures: 0,
+    errors: 0,
+    lastError: null,
+    lastCaptureAt: null,
+    lastCaptureKind: null,
+    lastProbe: null,
+  },
+};
 
 export const useCaptureStore = create<CaptureStore>((set, get) => ({
   state: initial,

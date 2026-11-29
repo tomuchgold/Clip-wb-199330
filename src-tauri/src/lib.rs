@@ -72,6 +72,8 @@ pub fn run() {
             commands::capture::capture_pause,
             commands::capture::capture_status,
             commands::capture::capture_once,
+            commands::capture::capture_probe,
+            commands::capture::capture_diagnostics,
             commands::library::library_list,
             commands::library::library_pin,
             commands::library::library_delete,

@@ -18,4 +18,16 @@ pub struct ClipboardCapturedPayload {
 pub struct CaptureStatePayload {
     pub running: bool,
     pub paused: bool,
+    /// 捕获诊断信息：alive / 计数 / 最近错误 / 最近探针
+    pub diagnostics: crate::capture::diagnostics::CaptureDiagnostics,
+}
+
+impl CaptureStatePayload {
+    pub fn new(running: bool, paused: bool) -> Self {
+        Self {
+            running,
+            paused,
+            diagnostics: crate::capture::diagnostics::snapshot(),
+        }
+    }
 }

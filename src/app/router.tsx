@@ -2,6 +2,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect } from "react";
 import { bridgeApi } from "../features/bridge/api";
 import CaptureToggle from "../features/capture/components/CaptureToggle";
+import ClipboardHealth from "../features/capture/components/ClipboardHealth";
 import ComposerCanvas from "../features/compose/components/ComposerCanvas";
 import ComposeToolbar from "../features/compose/components/ComposeToolbar";
 import PageList from "../features/compose/components/PageList";
@@ -41,7 +42,7 @@ function MainView() {
   return (
     <div className="flex h-full flex-col gap-4 p-6">
       <header className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-slate-900">ClipCraft · 素材库</h1>
+        <h1 className="text-xl font-semibold text-slate-900">clip199 · 素材库</h1>
         <div className="flex items-center gap-3">
           <CaptureToggle />
           <button
@@ -53,6 +54,7 @@ function MainView() {
         </div>
       </header>
       <SettingsPanel />
+      <ClipboardHealth />
       <LibraryPanel onInsert={(item) => void handleInsert(item)} />
     </div>
   );

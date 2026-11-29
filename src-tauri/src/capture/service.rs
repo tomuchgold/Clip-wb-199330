@@ -130,13 +130,15 @@ fn read_clipboard(clipboard: &mut arboard::Clipboard, now: i64) -> AppResult<Opt
 
 pub async fn status(state: &AppState) -> AppResult<CaptureStatePayload> {
     let guard = state.capture.lock().await;
-    Ok(CaptureStatePayload {
-        running: guard.is_some(),
-        paused: guard
-            .as_ref()
-            .map(|c| *c.pause.borrow())
-            .unwrap_or(false),
-    })
+    let running = guard.is_some();
+    let paused = guard
+        .as_ref()
+        .map(|c| *c.pause.borrow())
+        .unwrap_or(false);
+    drop(guard);
+    // 诊断的 alive 以实际 controller 存在为准，避免探针/停止后状态残留。
+    super::diagnostics::set_alive(running);
+    Ok(CaptureStatePayload::new(running, paused))
 }
 
 /// 应用启动时调用：按持久化的开关设置决定是否自动开启捕获。
@@ -182,10 +184,7 @@ pub fn boot(app: &AppHandle) {
             crate::diagnostics::log("[capture] boot: 设置为关闭，跳过自动启动");
         }
         drop(state);
-        let payload = CaptureStatePayload {
-            running: enabled,
-            paused: false,
-        };
+        let payload = CaptureStatePayload::new(enabled, false);
         let _ = handle.emit(CAPTURE_STATE_CHANGED, &payload);
     });
 }
@@ -203,10 +202,7 @@ pub async fn start(app: &AppHandle, state: &AppState) -> AppResult<CaptureStateP
     SqliteSettingsRepository::new(state.pool.clone())
         .set_bool(ENABLED_KEY, true)
         .await?;
-    let payload = CaptureStatePayload {
-        running: true,
-        paused: false,
-    };
+    let payload = CaptureStatePayload::new(true, false);
     app.emit(CAPTURE_STATE_CHANGED, &payload)?;
     Ok(payload)
 }
@@ -220,10 +216,8 @@ pub async fn stop(app: &AppHandle, state: &AppState) -> AppResult<CaptureStatePa
     SqliteSettingsRepository::new(state.pool.clone())
         .set_bool(ENABLED_KEY, false)
         .await?;
-    let payload = CaptureStatePayload {
-        running: false,
-        paused: false,
-    };
+    super::diagnostics::set_alive(false);
+    let payload = CaptureStatePayload::new(false, false);
     app.emit(CAPTURE_STATE_CHANGED, &payload)?;
     Ok(payload)
 }
@@ -237,10 +231,8 @@ pub async fn set_paused(
     if let Some(controller) = guard.as_ref() {
         let _ = controller.pause.send(paused);
     }
-    let payload = CaptureStatePayload {
-        running: guard.is_some(),
-        paused: guard.is_some() && paused,
-    };
+    let running = guard.is_some();
+    let payload = CaptureStatePayload::new(running, running && paused);
     drop(guard);
     app.emit(CAPTURE_STATE_CHANGED, &payload)?;
     Ok(payload)

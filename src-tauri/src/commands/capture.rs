@@ -1,4 +1,4 @@
-use crate::capture::service;
+use crate::capture::{diagnostics, service};
 use crate::error::AppResult;
 use crate::events::CaptureStatePayload;
 use crate::library::types::LibraryItem;
@@ -41,4 +41,17 @@ pub async fn capture_once(
     state: State<'_, AppState>,
 ) -> AppResult<Option<LibraryItem>> {
     service::capture_once(&app, &state.pool, &state.app_data_dir).await
+}
+
+/// 只读探针：直接读系统剪贴板并返回内容预览，不写库、不改变剪贴板。
+/// 用于让用户一键确认"clip199 是否真的和 Windows 系统剪贴板打通了"。
+#[tauri::command]
+pub fn capture_probe() -> diagnostics::ClipboardProbe {
+    diagnostics::probe_clipboard()
+}
+
+/// 单独取捕获诊断快照（alive / 计数 / 最近错误 / 最近探针）。
+#[tauri::command]
+pub fn capture_diagnostics() -> diagnostics::CaptureDiagnostics {
+    diagnostics::snapshot()
 }
