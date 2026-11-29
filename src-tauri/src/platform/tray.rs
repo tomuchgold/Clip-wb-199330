@@ -11,12 +11,13 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
     let toggle_capture =
         MenuItem::with_id(app, "toggle_capture", "暂停 / 恢复捕获", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "退出 ClipCraft", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出 clip199", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[&open_main, &open_compose, &separator, &toggle_capture, &quit],
     )?;
 
+    // 用窗口图标；缺失时返回错误，由启动流程记录日志并继续，不致命。
     let icon = app
         .default_window_icon()
         .cloned()
@@ -26,7 +27,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
         .icon(icon)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("ClipCraft")
+        .tooltip("clip199")
         .on_menu_event(|app: &AppHandle, event| match event.id().as_ref() {
             "open_main" => {
                 if let Some(window) = app.get_webview_window("main") {

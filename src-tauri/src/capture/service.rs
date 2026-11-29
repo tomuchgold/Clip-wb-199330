@@ -13,7 +13,7 @@ use crate::events::{
 use crate::library::types::LibraryItem;
 use crate::state::AppState;
 use std::{io::Cursor, path::Path};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 const DEDUP_WINDOW_KEY: &str = "capture.dedupWindowMs";
 const ENABLED_KEY: &str = "capture.enabled";
@@ -141,26 +141,53 @@ pub async fn status(state: &AppState) -> AppResult<CaptureStatePayload> {
 
 /// 应用启动时调用：按持久化的开关设置决定是否自动开启捕获。
 /// 默认开启，确保用户安装后剪贴板即刻接通，无需手动点“开启捕获”。
-pub fn boot(app: &AppHandle, state: &AppState) -> AppResult<CaptureStatePayload> {
-    let enabled = tauri::async_runtime::block_on(
-        SqliteSettingsRepository::new(state.pool.clone()).get_bool(ENABLED_KEY, true),
-    )?;
-    if enabled {
-        let mut guard = tauri::async_runtime::block_on(state.capture.lock());
-        if guard.is_none() {
-            *guard = Some(super::watcher::spawn(
-                app.clone(),
-                state.pool.clone(),
-                state.app_data_dir.clone(),
-            ));
+///
+/// 采用异步 spawn 而非在 setup 同步上下文里多次 block_on，避免 Windows 上
+/// 因嵌套 block_on 引发的启动期潜在阻塞/异常。任何错误都被吞掉并记日志，
+/// 绝不向外传播导致启动失败。
+pub fn boot(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        crate::diagnostics::log("[capture] boot: 读取捕获开关设置");
+        // 从 AppHandle 重新取状态，不把 State 引用跨越 await。
+        let Some(state) = handle.try_state::<AppState>() else {
+            crate::diagnostics::log("[capture] boot: 无法获取 AppState，跳过自动启动");
+            return;
+        };
+        let pool = state.pool.clone();
+        let app_data_dir = state.app_data_dir.clone();
+
+        let enabled = match SqliteSettingsRepository::new(pool.clone())
+            .get_bool(ENABLED_KEY, true)
+            .await
+        {
+            Ok(value) => value,
+            Err(err) => {
+                crate::diagnostics::log(format!("[capture] boot: 读取设置失败，默认开启: {err}"));
+                true
+            }
+        };
+
+        if enabled {
+            let mut guard = state.capture.lock().await;
+            if guard.is_none() {
+                *guard = Some(super::watcher::spawn(
+                    handle.clone(),
+                    pool.clone(),
+                    app_data_dir.clone(),
+                ));
+                crate::diagnostics::log("[capture] boot: 捕获已自动启动");
+            }
+        } else {
+            crate::diagnostics::log("[capture] boot: 设置为关闭，跳过自动启动");
         }
-    }
-    let payload = CaptureStatePayload {
-        running: enabled,
-        paused: false,
-    };
-    app.emit(CAPTURE_STATE_CHANGED, &payload)?;
-    Ok(payload)
+        drop(state);
+        let payload = CaptureStatePayload {
+            running: enabled,
+            paused: false,
+        };
+        let _ = handle.emit(CAPTURE_STATE_CHANGED, &payload);
+    });
 }
 
 pub async fn start(app: &AppHandle, state: &AppState) -> AppResult<CaptureStatePayload> {

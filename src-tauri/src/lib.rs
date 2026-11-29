@@ -5,6 +5,7 @@ pub mod capture;
 pub mod commands;
 pub mod compose;
 pub mod db;
+pub mod diagnostics;
 pub mod error;
 pub mod events;
 pub mod library;
@@ -27,19 +28,42 @@ pub fn run() {
             None,
         ))
         .setup(|app| {
+            use diagnostics::log;
+
+            log("步骤: 解析 app_data_dir");
             let data_dir = app.path().app_data_dir()?;
+            log(format!("步骤: 初始化数据库 {:?}", data_dir.join("clipcraft.sqlite")));
             let pool = tauri::async_runtime::block_on(db::init_pool(&data_dir.join("clipcraft.sqlite")))?;
+            log("步骤: 数据库完成");
+
             // 允许前端通过 convertFileSrc 显示素材库/页面中的本地图片。
-            app.asset_protocol_scope().allow_directory(&data_dir, true)?;
+            if let Err(err) = app.asset_protocol_scope().allow_directory(&data_dir, true) {
+                log(format!("警告: asset scope 设置失败（非致命）: {err}"));
+            }
             app.manage(AppState {
                 pool,
                 app_data_dir: data_dir,
                 capture: Mutex::new(None),
             });
-            // 默认自动开启剪贴板捕获（状态由 settings 持久化），确保安装后即刻接通系统剪贴板。
-            capture::service::boot(app.handle(), &*app.state::<AppState>())?;
-            platform::tray::setup(app.handle())?;
-            platform::shortcut::register(app.handle())?;
+            log("步骤: AppState 就绪");
+
+            // 默认自动开启剪贴板捕获（内部异步执行，失败只记日志，不阻塞启动）。
+            capture::service::boot(app.handle());
+            log("步骤: 剪贴板捕获启动已排程");
+
+            // 托盘与快捷键为增强能力，失败也不应导致闪退。
+            if let Err(err) = platform::tray::setup(app.handle()) {
+                log(format!("警告: 托盘初始化失败（非致命）: {err}"));
+            } else {
+                log("步骤: 托盘就绪");
+            }
+            if let Err(err) = platform::shortcut::register(app.handle()) {
+                log(format!("警告: 全局快捷键注册失败（非致命）: {err}"));
+            } else {
+                log("步骤: 快捷键就绪");
+            }
+
+            log("步骤: setup 完成");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
