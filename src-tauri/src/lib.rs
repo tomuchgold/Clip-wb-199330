@@ -27,6 +27,14 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             None,
         ))
+        // 像微信/QQ 一样常驻托盘：点窗口 X 不退出进程，只隐藏窗口，
+        // 剪贴板捕获继续在后台运行；真正退出走托盘菜单的“退出 clip199”。
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .setup(|app| {
             use diagnostics::log;
 
