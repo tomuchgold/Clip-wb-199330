@@ -7,6 +7,7 @@ const EMPTY: CaptureDiagnostics = {
   reads: 0,
   captures: 0,
   errors: 0,
+  skipped: 0,
   lastError: null,
   lastCaptureAt: null,
   lastCaptureKind: null,
@@ -78,9 +79,10 @@ export default function ClipboardHealth() {
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs text-slate-600 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs text-slate-600 sm:grid-cols-5">
         <div>读取次数：<span className="font-mono text-slate-800">{diag.reads}</span></div>
         <div>入库条数：<span className="font-mono text-slate-800">{diag.captures}</span></div>
+        <div>跳过重复：<span className="font-mono text-slate-800">{diag.skipped}</span></div>
         <div>错误次数：<span className={`font-mono ${diag.errors ? "text-red-600" : "text-slate-800"}`}>{diag.errors}</span></div>
         <div>
           最近捕获：
