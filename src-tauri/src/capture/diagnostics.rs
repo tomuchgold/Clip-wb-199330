@@ -8,6 +8,46 @@ use serde::Serialize;
 use std::sync::{Mutex, OnceLock};
 
 /// 系统剪贴板的一次探针结果（只读，不写库）。
+/// 系统剪贴板原始内容的快速指纹。
+///
+/// 目的是在不解码图片、不重编码 PNG 的前提下判断内容是否变化。
+/// 图片直接对 arboard 返回的原始字节做 SHA-256；文本对 UTF-8 字节做 SHA-256。
+/// 只有指纹变化时才进入完整的解码/PNG/入库流程。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawFingerprint {
+    pub kind: u8, // 1=text, 2=image
+    pub len: usize,
+    pub hash: String,
+}
+
+impl RawFingerprint {
+    pub fn text(bytes: &[u8]) -> Self {
+        Self {
+            kind: 1,
+            len: bytes.len(),
+            hash: sha256(bytes),
+        }
+    }
+
+    pub fn image(bytes: &[u8]) -> Self {
+        Self {
+            kind: 2,
+            len: bytes.len(),
+            hash: sha256(bytes),
+        }
+    }
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(bytes);
+    h.finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardProbe {
@@ -53,6 +93,8 @@ pub struct CaptureDiagnostics {
     pub captures: u64,
     /// 累计错误次数
     pub errors: u64,
+    /// 因原始内容指纹未变化而跳过的重复读取次数
+    pub skipped: u64,
     /// 最近一次错误
     pub last_error: Option<String>,
     /// 最近一次成功捕获的时间戳（毫秒）
@@ -66,6 +108,10 @@ pub struct CaptureDiagnostics {
 #[derive(Default)]
 struct Inner {
     diag: CaptureDiagnostics,
+    /// 上一次读到的系统剪贴板原始指纹，用于跳过未变化内容的完整处理。
+    last_raw: Option<RawFingerprint>,
+    /// 因指纹未变化而跳过的重复读取次数，用于观测优化效果。
+    skipped: u64,
 }
 
 static STATE: OnceLock<Mutex<Inner>> = OnceLock::new();
@@ -75,7 +121,14 @@ fn inner() -> &'static Mutex<Inner> {
 }
 
 pub fn snapshot() -> CaptureDiagnostics {
-    inner().lock().map(|s| s.diag.clone()).unwrap_or_default()
+    inner()
+        .lock()
+        .map(|s| {
+            let mut d = s.diag.clone();
+            d.skipped = s.skipped;
+            d
+        })
+        .unwrap_or_default()
 }
 
 pub fn set_alive(alive: bool) {
@@ -116,6 +169,29 @@ pub fn clear_error() {
 pub fn record_probe(probe: ClipboardProbe) {
     if let Ok(mut s) = inner().lock() {
         s.diag.last_probe = Some(probe);
+    }
+}
+
+/// 窥视：指纹是否与上次成功处理的内容相同（只读，不改缓存）。
+pub fn is_unchanged(fp: &RawFingerprint) -> bool {
+    inner()
+        .lock()
+        .map(|s| s.last_raw.as_ref() == Some(fp))
+        .unwrap_or(false)
+}
+
+/// 记录一次因指纹未变化而跳过，供 UI 观测优化效果。
+pub fn note_skip() {
+    if let Ok(mut s) = inner().lock() {
+        s.skipped = s.skipped.saturating_add(1);
+    }
+}
+
+/// 只在内容被完整处理成功后调用，推进指纹缓存。
+/// 这样即便数据库偶发写入失败，下一轮仍会重试，不会漏掉内容。
+pub fn mark_processed(fp: RawFingerprint) {
+    if let Ok(mut s) = inner().lock() {
+        s.last_raw = Some(fp);
     }
 }
 
