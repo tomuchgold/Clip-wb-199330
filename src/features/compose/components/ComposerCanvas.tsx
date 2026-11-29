@@ -9,23 +9,27 @@ import { verticalListSortingStrategy } from "../dnd/sortable";
 import { useComposeStore } from "../store";
 import BlockView from "./BlockView";
 
-export default function ComposerCanvas() {
+export default function ComposerCanvas({ embedded = false }: { embedded?: boolean }) {
   const { currentPageId, pages, blocks, loadPages, addDivider, reorder } = useComposeStore();
   const sensors = useDndSensors();
 
   useEffect(() => {
+    // 单窗口模式下由 Workspace 统一加载页面与订阅事件，避免重复刷新
+    if (embedded) return;
     void loadPages();
     let unlisten: (() => void) | undefined;
     void subscribe<void>(EVENTS.composeChanged, () => void loadPages()).then((fn) => {
       unlisten = fn;
     });
     return () => unlisten?.();
-  }, [loadPages]);
+  }, [embedded, loadPages]);
 
   if (!currentPageId) {
     return (
       <main className="flex-1 bg-slate-50 p-10">
-        <EmptyState text="还没有页面，请在左侧创建一个" />
+        <EmptyState
+          text={embedded ? "点击左侧原料，或新建页面开始创作" : "还没有页面，请在左侧创建一个"}
+        />
       </main>
     );
   }
@@ -53,7 +57,9 @@ export default function ComposerCanvas() {
           >
             <div className="space-y-1">
               {blocks.length === 0 ? (
-                <EmptyState text="从素材库插入内容，开始创作" />
+                <EmptyState
+                  text={embedded ? "点左侧原料插入，或在上方插入分隔线" : "从素材库插入内容，开始创作"}
+                />
               ) : (
                 blocks.map((block) => <BlockView key={block.id} block={block} />)
               )}
