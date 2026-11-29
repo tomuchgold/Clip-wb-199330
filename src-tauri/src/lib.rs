@@ -36,6 +36,8 @@ pub fn run() {
                 app_data_dir: data_dir,
                 capture: Mutex::new(None),
             });
+            // 默认自动开启剪贴板捕获（状态由 settings 持久化），确保安装后即刻接通系统剪贴板。
+            capture::service::boot(app.handle(), &*app.state::<AppState>())?;
             platform::tray::setup(app.handle())?;
             platform::shortcut::register(app.handle())?;
             Ok(())
@@ -68,9 +70,10 @@ pub fn run() {
             commands::platform::platform_autostart_enable,
             commands::platform::platform_autostart_status,
             commands::platform::platform_quit,
+            commands::platform::platform_app_info,
             commands::settings::settings_get,
             commands::settings::settings_set,
         ])
         .run(tauri::generate_context!())
-        .expect("ClipCraft 启动失败");
+        .expect("clip199 启动失败");
 }

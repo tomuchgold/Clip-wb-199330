@@ -16,6 +16,7 @@ use std::{io::Cursor, path::Path};
 use tauri::{AppHandle, Emitter};
 
 const DEDUP_WINDOW_KEY: &str = "capture.dedupWindowMs";
+const ENABLED_KEY: &str = "capture.enabled";
 
 /// 从系统剪贴板读取一次内容，经去重/过滤后写入素材库。
 pub async fn capture_once(
@@ -138,6 +139,30 @@ pub async fn status(state: &AppState) -> AppResult<CaptureStatePayload> {
     })
 }
 
+/// 应用启动时调用：按持久化的开关设置决定是否自动开启捕获。
+/// 默认开启，确保用户安装后剪贴板即刻接通，无需手动点“开启捕获”。
+pub fn boot(app: &AppHandle, state: &AppState) -> AppResult<CaptureStatePayload> {
+    let enabled = tauri::async_runtime::block_on(
+        SqliteSettingsRepository::new(state.pool.clone()).get_bool(ENABLED_KEY, true),
+    )?;
+    if enabled {
+        let mut guard = tauri::async_runtime::block_on(state.capture.lock());
+        if guard.is_none() {
+            *guard = Some(super::watcher::spawn(
+                app.clone(),
+                state.pool.clone(),
+                state.app_data_dir.clone(),
+            ));
+        }
+    }
+    let payload = CaptureStatePayload {
+        running: enabled,
+        paused: false,
+    };
+    app.emit(CAPTURE_STATE_CHANGED, &payload)?;
+    Ok(payload)
+}
+
 pub async fn start(app: &AppHandle, state: &AppState) -> AppResult<CaptureStatePayload> {
     let mut guard = state.capture.lock().await;
     if guard.is_none() {
@@ -147,6 +172,10 @@ pub async fn start(app: &AppHandle, state: &AppState) -> AppResult<CaptureStateP
             state.app_data_dir.clone(),
         ));
     }
+    drop(guard);
+    SqliteSettingsRepository::new(state.pool.clone())
+        .set_bool(ENABLED_KEY, true)
+        .await?;
     let payload = CaptureStatePayload {
         running: true,
         paused: false,
@@ -160,6 +189,10 @@ pub async fn stop(app: &AppHandle, state: &AppState) -> AppResult<CaptureStatePa
     if let Some(controller) = guard.take() {
         let _ = controller.stop.send(());
     }
+    drop(guard);
+    SqliteSettingsRepository::new(state.pool.clone())
+        .set_bool(ENABLED_KEY, false)
+        .await?;
     let payload = CaptureStatePayload {
         running: false,
         paused: false,

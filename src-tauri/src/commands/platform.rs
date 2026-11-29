@@ -34,3 +34,15 @@ pub fn platform_autostart_status(app: AppHandle) -> bool {
 pub fn platform_quit(app: AppHandle) {
     app.exit(0);
 }
+
+/// 返回对外展示的应用名与版本号，供界面显示。
+#[tauri::command]
+pub fn platform_app_info(app: AppHandle) -> serde_json::Value {
+    let info = app.package_info();
+    let name = info.name.to_string();
+    serde_json::json!({
+        "name": name,
+        "productName": name,
+        "version": info.version.to_string(),
+    })
+}

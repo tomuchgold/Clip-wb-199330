@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useToast } from "../../../app/providers";
 import Button from "../../../shared/ui/Button";
 import { usePlatformStore } from "../../platform/store";
+import { platformApi } from "../../platform/api";
 import { settingsApi } from "../api";
 
 const DEDUP_KEY = "capture.dedupWindowMs";
@@ -9,6 +10,10 @@ const DEDUP_KEY = "capture.dedupWindowMs";
 export default function SettingsPanel() {
   const { autostart, refresh, setAutostart } = usePlatformStore();
   const [windowMs, setWindowMs] = useState("1500");
+  const [appInfo, setAppInfo] = useState<{ productName: string; version: string }>({
+    productName: "clip199",
+    version: "",
+  });
   const { showError } = useToast();
 
   useEffect(() => {
@@ -16,10 +21,19 @@ export default function SettingsPanel() {
     void settingsApi.get(DEDUP_KEY).then((value) => {
       if (value) setWindowMs(value);
     });
+    void platformApi.appInfo().then(setAppInfo).catch(() => undefined);
   }, [refresh]);
 
   return (
     <div className="flex flex-wrap items-center gap-4 rounded-lg bg-white px-4 py-3 text-sm shadow-sm">
+      <span className="mr-auto font-semibold text-slate-800">
+        {appInfo.productName}
+        {appInfo.version && (
+          <span className="ml-1.5 text-xs font-normal text-slate-400">
+            v{appInfo.version}
+          </span>
+        )}
+      </span>
       <label className="flex items-center gap-2 text-slate-600">
         <input
           type="checkbox"
