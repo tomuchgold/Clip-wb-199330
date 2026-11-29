@@ -15,6 +15,7 @@ export type CaptureDiagnostics = {
   reads: number;
   captures: number;
   errors: number;
+  skipped: number;
   lastError: string | null;
   lastCaptureAt: number | null;
   lastCaptureKind: string | null;
