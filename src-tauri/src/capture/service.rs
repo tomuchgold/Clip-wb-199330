@@ -26,7 +26,7 @@ pub async fn capture_once(
 ) -> AppResult<Option<LibraryItem>> {
     let now = now_ms();
     // arboard 句柄不是 Send，限定在代码块内，避免跨越 await。
-    let content = {
+    let (content, fingerprint) = {
         let mut clipboard =
             arboard::Clipboard::new().map_err(|e| AppError::Clipboard(e.to_string()))?;
         read_clipboard(&mut clipboard, now)?
@@ -51,6 +51,10 @@ pub async fn capture_once(
             .await?
         {
             if let Some(item) = library_repo.get(existing_id).await? {
+                // 重复命中说明内容已入库，同样推进指纹，避免后续重复解码。
+                if let Some(fp) = fingerprint {
+                    super::diagnostics::mark_processed(fp);
+                }
                 app.emit(
                     CLIPBOARD_CAPTURED,
                     ClipboardCapturedPayload {
@@ -73,6 +77,11 @@ pub async fn capture_once(
         .await?
         .ok_or_else(|| AppError::NotFound(format!("clipboard_item #{id}")))?;
 
+    // 完整链路成功后再确认指纹；若上面任何一步失败，下一轮会重试。
+    if let Some(fp) = fingerprint {
+        super::diagnostics::mark_processed(fp);
+    }
+
     app.emit(
         CLIPBOARD_CAPTURED,
         ClipboardCapturedPayload {
@@ -84,48 +93,72 @@ pub async fn capture_once(
     Ok(Some(item))
 }
 
-fn read_clipboard(clipboard: &mut arboard::Clipboard, now: i64) -> AppResult<Option<CapturedContent>> {
+fn read_clipboard(
+    clipboard: &mut arboard::Clipboard,
+    now: i64,
+) -> AppResult<(Option<CapturedContent>, Option<super::diagnostics::RawFingerprint>)> {
     if let Ok(text) = clipboard.get_text() {
         if filter::text_ok(&text) {
             let bytes = text.as_bytes();
+            let fp = super::diagnostics::RawFingerprint::text(bytes);
+            // 快速指纹：先看原始字节是否变化，避免对未变化的文本重复哈希/入库。
+            if super::diagnostics::is_unchanged(&fp) {
+                super::diagnostics::note_skip();
+                return Ok((None, None));
+            }
             let byte_size = bytes.len() as i64;
             let content_hash = dedup::hash_parts(&[b"text", bytes]);
-            return Ok(Some(CapturedContent {
-                kind: CapturedKind::Text,
-                content_text: Some(text),
-                content_html: None,
-                image_bytes: None,
-                mime: Some("text/plain".to_string()),
-                byte_size,
-                content_hash,
-                source_app: None,
-                captured_at: now,
-            }));
+            return Ok((
+                Some(CapturedContent {
+                    kind: CapturedKind::Text,
+                    content_text: Some(text),
+                    content_html: None,
+                    image_bytes: None,
+                    mime: Some("text/plain".to_string()),
+                    byte_size,
+                    content_hash,
+                    source_app: None,
+                    captured_at: now,
+                }),
+                Some(fp),
+            ));
         }
     }
 
     if let Ok(image) = clipboard.get_image() {
+        let raw = image.bytes.as_ref();
+        // 关键优化：在对原始像素做任何解码/PNG 重编码之前，先用 arboard 返回的
+        // 原始字节算指纹。大图常驻剪贴板时，这一步替代了每 400ms 一次的
+        // 解码 + PNG 编码 + SHA-256，显著降低了 CPU 占用。
+        let fp = super::diagnostics::RawFingerprint::image(raw);
+        if super::diagnostics::is_unchanged(&fp) {
+            super::diagnostics::note_skip();
+            return Ok((None, None));
+        }
         let rgba = image::DynamicImage::ImageRgba8(
-            image::RgbaImage::from_raw(image.width as u32, image.height as u32, image.bytes.as_ref().to_vec())
+            image::RgbaImage::from_raw(image.width as u32, image.height as u32, raw.to_vec())
                 .ok_or_else(|| AppError::Clipboard("剪贴板图片尺寸无效".into()))?,
         );
         let mut png = Vec::new();
         rgba.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)?;
         if filter::image_ok(&png)? {
-            return Ok(Some(CapturedContent {
-                kind: CapturedKind::Image,
-                content_text: None,
-                content_html: None,
-                image_bytes: Some(png.clone()),
-                mime: Some("image/png".to_string()),
-                byte_size: png.len() as i64,
-                content_hash: dedup::hash_parts(&[b"image", &png]),
-                source_app: None,
-                captured_at: now,
-            }));
+            return Ok((
+                Some(CapturedContent {
+                    kind: CapturedKind::Image,
+                    content_text: None,
+                    content_html: None,
+                    image_bytes: Some(png.clone()),
+                    mime: Some("image/png".to_string()),
+                    byte_size: png.len() as i64,
+                    content_hash: dedup::hash_parts(&[b"image", &png]),
+                    source_app: None,
+                    captured_at: now,
+                }),
+                Some(fp),
+            ));
         }
     }
-    Ok(None)
+    Ok((None, None))
 }
 
 pub async fn status(state: &AppState) -> AppResult<CaptureStatePayload> {
@@ -184,6 +217,7 @@ pub fn boot(app: &AppHandle) {
             crate::diagnostics::log("[capture] boot: 设置为关闭，跳过自动启动");
         }
         drop(state);
+        crate::platform::tray::set_state(enabled, false);
         let payload = CaptureStatePayload::new(enabled, false);
         let _ = handle.emit(CAPTURE_STATE_CHANGED, &payload);
     });
@@ -202,6 +236,7 @@ pub async fn start(app: &AppHandle, state: &AppState) -> AppResult<CaptureStateP
     SqliteSettingsRepository::new(state.pool.clone())
         .set_bool(ENABLED_KEY, true)
         .await?;
+    crate::platform::tray::set_state(true, false);
     let payload = CaptureStatePayload::new(true, false);
     app.emit(CAPTURE_STATE_CHANGED, &payload)?;
     Ok(payload)
@@ -217,6 +252,7 @@ pub async fn stop(app: &AppHandle, state: &AppState) -> AppResult<CaptureStatePa
         .set_bool(ENABLED_KEY, false)
         .await?;
     super::diagnostics::set_alive(false);
+    crate::platform::tray::set_state(false, false);
     let payload = CaptureStatePayload::new(false, false);
     app.emit(CAPTURE_STATE_CHANGED, &payload)?;
     Ok(payload)
@@ -232,8 +268,10 @@ pub async fn set_paused(
         let _ = controller.pause.send(paused);
     }
     let running = guard.is_some();
-    let payload = CaptureStatePayload::new(running, running && paused);
+    let effective_paused = running && paused;
+    let payload = CaptureStatePayload::new(running, effective_paused);
     drop(guard);
+    crate::platform::tray::set_state(running, effective_paused);
     app.emit(CAPTURE_STATE_CHANGED, &payload)?;
     Ok(payload)
 }
