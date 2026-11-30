@@ -1,4 +1,4 @@
-import { save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { subscribe, EVENTS } from "./events";
 import { bridgeApi } from "../features/bridge/api";
@@ -15,6 +15,17 @@ import { useLayoutStore, type EditorWidth } from "../features/workspace/layoutSt
 import { useRawStore } from "../features/workspace/store";
 import { useToast } from "./providers";
 
+const APP_NAME = "clip19933027994";
+
+/** 导出文件名：clip-年月日时分秒 */
+function exportStamp(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `clip-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(
+    d.getMinutes(),
+  )}${p(d.getSeconds())}`;
+}
+
 function Workspace() {
   const {
     currentPageId,
@@ -25,6 +36,13 @@ function Workspace() {
     renamePage,
     deletePage,
     refreshBlocks,
+    checkedIds,
+    clearChecked,
+    mergeBlocks,
+    preview,
+    setPreview,
+    addDivider,
+    insertMedia,
   } = useComposeStore();
   const bindRaw = useRawStore((s) => s.bind);
   const togglePin = useRawStore((s) => s.togglePin);
@@ -33,6 +51,7 @@ function Workspace() {
   const { showError } = useToast();
   const [usedIds, setUsedIds] = useState<Set<number>>(new Set());
   const [showLayout, setShowLayout] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const dragging = useRef(false);
 
   useEffect(() => {
@@ -104,14 +123,50 @@ function Workspace() {
     }
   };
 
+  const pickFile = async (exts: string[], name: string) => {
+    const picked = await open({ multiple: false, filters: [{ name, extensions: exts }] });
+    return typeof picked === "string" ? picked : null;
+  };
+
+  const insertImage = async () => {
+    if (!currentPageId) {
+      showError("请先创建一个页面");
+      return;
+    }
+    const path = await pickFile(["png", "jpg", "jpeg", "gif", "webp", "bmp"], "图片");
+    if (path) await insertMedia(path).catch((e) => showError(String(e)));
+  };
+
+  const insertAudio = async () => {
+    if (!currentPageId) {
+      showError("请先创建一个页面");
+      return;
+    }
+    const path = await pickFile(["mp3", "m4a", "wav", "ogg", "flac", "aac"], "音频");
+    if (path) await insertMedia(path).catch((e) => showError(String(e)));
+  };
+
+  const openHtml = async () => {
+    const path = await pickFile(["html", "htm"], "clip199 文档");
+    if (!path) return;
+    try {
+      const page = await bridgeApi.importHtml(path);
+      await loadPages();
+      await selectPage(page.id);
+    } catch (error) {
+      showError(String(error));
+    }
+  };
+
   const exportAs = async (format: ExportFormat) => {
     if (!currentPageId) {
       showError("请先创建一个页面");
       return;
     }
     try {
+      const base = exportStamp();
       const path = await save({
-        defaultPath: format === "html" ? "clip199.html" : "clip199.pdf",
+        defaultPath: format === "html" ? `${base}.html` : `${base}.pdf`,
         filters: [
           {
             name: format === "html" ? "HTML 文档" : "PDF 打印源",
@@ -161,10 +216,56 @@ function Workspace() {
           compact ? "px-3 py-1.5" : "px-4 py-2.5"
         }`}
       >
-        <span className="text-base font-semibold text-[var(--head)]">clip199</span>
+        <span className="text-base font-semibold tracking-tight text-[var(--head)]">
+          {APP_NAME}
+        </span>
         <span className="text-xs text-[var(--dim)]">|</span>
         <CaptureToggle compact />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1.5">
+          {/* 编辑工具：合并 / 插图 / 音频 / 分隔线 / 预览 */}
+          <div className="flex items-center gap-1">
+            {checkedIds.length >= 2 && (
+              <button
+                className="rounded bg-[var(--accent)] px-2.5 py-1.5 text-xs font-medium text-[var(--on-accent)] transition hover:bg-[var(--accent-hover)]"
+                onClick={() => void mergeBlocks(checkedIds).then(() => clearChecked())}
+              >
+                合并 {checkedIds.length}
+              </button>
+            )}
+            <button
+              className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
+              onClick={() => void insertImage()}
+              title="插入本地图片"
+            >
+              图片
+            </button>
+            <button
+              className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
+              onClick={() => void insertAudio()}
+              title="插入本地音频（mp3/wav…）"
+            >
+              音频
+            </button>
+            <button
+              className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
+              onClick={() => void addDivider()}
+              title="在当前块下方插入分隔线"
+            >
+              分隔线
+            </button>
+            <button
+              className={`rounded px-2 py-1.5 text-xs transition ${
+                preview
+                  ? "bg-[var(--active)] text-[var(--head)]"
+                  : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--head)]"
+              }`}
+              onClick={() => setPreview(!preview)}
+              title="按 Markdown 渲染预览（导出效果一致）"
+            >
+              {preview ? "编辑" : "预览"}
+            </button>
+          </div>
+          <span className="mx-1 h-4 w-px bg-[var(--line)]" />
           {/* 布局设置入口 */}
           <div className="relative">
             <button
@@ -233,29 +334,64 @@ function Workspace() {
               </div>
             )}
           </div>
-          {currentPageId && (
+          {/* 低频操作收进「更多」，避免顶栏挤成一条 */}
+          <div className="relative">
             <button
-              className="rounded px-2.5 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
-              onClick={() => void bridgeApi.copyPageToClipboard(currentPageId)}
+              className={`rounded px-2.5 py-1.5 text-xs transition ${
+                showMore
+                  ? "bg-[var(--active)] text-[var(--head)]"
+                  : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--head)]"
+              }`}
+              onClick={() => setShowMore((v) => !v)}
+              title="更多"
             >
-              复制全文
+              ⋯
             </button>
-          )}
-          {currentPageId && (
-            <button
-              className="rounded px-2.5 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
-              onClick={() => void copyRichText()}
-              title="带格式复制，可直接粘贴到微信 / Word"
-            >
-              复制富文本
-            </button>
-          )}
-          <button
-            className="rounded px-2.5 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
-            onClick={() => void exportAs("html")}
-          >
-            导出 HTML
-          </button>
+            {showMore && (
+              <div className="absolute right-0 top-full z-30 mt-1 w-40 rounded-lg border border-[var(--line)] bg-[var(--panel)] py-1 shadow-xl">
+                {currentPageId && (
+                  <button
+                    className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
+                    onClick={() => {
+                      setShowMore(false);
+                      void bridgeApi.copyPageToClipboard(currentPageId);
+                    }}
+                  >
+                    复制全文
+                  </button>
+                )}
+                {currentPageId && (
+                  <button
+                    className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
+                    onClick={() => {
+                      setShowMore(false);
+                      void copyRichText();
+                    }}
+                  >
+                    复制富文本
+                  </button>
+                )}
+                <button
+                  className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
+                  onClick={() => {
+                    setShowMore(false);
+                    void openHtml();
+                  }}
+                >
+                  打开 HTML…
+                </button>
+                <button
+                  className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
+                  onClick={() => {
+                    setShowMore(false);
+                    void exportAs("html");
+                  }}
+                >
+                  导出 HTML
+                </button>
+              </div>
+            )}
+          </div>
           <button
             className="rounded bg-[var(--accent)] px-2.5 py-1.5 text-xs font-medium text-[var(--on-accent)] transition hover:bg-[var(--accent-hover)]"
             onClick={() => void exportAs("pdf")}
