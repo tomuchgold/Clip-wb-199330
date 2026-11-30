@@ -3,7 +3,9 @@ use crate::state::AppState;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-/// 注册全局快捷键：Ctrl+Shift+V 切换捕获，Ctrl+Shift+N 打开创作窗口。
+/// 注册全局快捷键：
+/// - Ctrl+Shift+V 暂停 / 恢复捕获
+/// - Ctrl+Shift+N 显示 / 隐藏主窗口（单窗口编辑器）
 pub fn register(app: &AppHandle) -> AppResult<()> {
     let _ = app
         .global_shortcut()
@@ -37,9 +39,13 @@ pub fn register(app: &AppHandle) -> AppResult<()> {
             if event.state != ShortcutState::Pressed {
                 return;
             }
-            if let Some(window) = app.get_webview_window("compose") {
-                let _ = window.show();
-                let _ = window.set_focus();
+            if let Some(window) = app.get_webview_window("main") {
+                if window.is_visible().unwrap_or(false) {
+                    let _ = window.hide();
+                } else {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
             }
         });
     Ok(())
