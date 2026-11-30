@@ -45,8 +45,8 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
                     h1 { (title) };
                     @for (block, image) in blocks.iter().zip(images.iter()) {
                         @match block.kind {
-                            BlockType::Text => p class="block text" {
-                                (block.content_text.as_deref().unwrap_or(""))
+                            BlockType::Text => div class="block text" {
+                                (maud::PreEscaped(render_markdown(block.content_text.as_deref().unwrap_or(""))))
                             },
                             BlockType::Image => @if let Some(src) = image {
                                 figure class="block image" {
@@ -61,6 +61,109 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
         }
     };
     Ok(markup.into_string())
+}
+
+/// 对文本做最小 HTML 转义，并对行内的 **粗体** 做简单渲染。
+fn escape_inline(s: &str) -> String {
+    let escaped = s
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    // 简单行内粗体：**text**
+    let mut out = String::with_capacity(escaped.len());
+    let mut rest = escaped.as_str();
+    while let Some(pos) = rest.find("**") {
+        out.push_str(&rest[..pos]);
+        rest = &rest[pos + 2..];
+        if let Some(end) = rest.find("**") {
+            out.push_str("<strong>");
+            out.push_str(&rest[..end]);
+            out.push_str("</strong>");
+            rest = &rest[end + 2..];
+        } else {
+            out.push_str("**");
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 把文本块内的轻量 Markdown 标记渲染为 HTML 片段。
+/// 支持：#/##/### 标题、- 列表、> 引用、``` 代码块、**粗体**。
+fn render_markdown(text: &str) -> String {
+    if text.trim().is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let trimmed = line.trim();
+
+        // 代码块：``` 开始到下一个 ```
+        if trimmed.starts_with("```") {
+            let mut code = String::new();
+            i += 1;
+            while i < lines.len() && !lines[i].trim().starts_with("```") {
+                code.push_str(lines[i]);
+                code.push('\n');
+                i += 1;
+            }
+            if i < lines.len() {
+                i += 1; // 跳过结束 ```
+            }
+            out.push_str("<pre><code>");
+            out.push_str(&escape_inline(&code));
+            out.push_str("</code></pre>");
+            continue;
+        }
+
+        if trimmed.starts_with("### ") {
+            out.push_str("<h3>");
+            out.push_str(&escape_inline(trimmed.trim_start_matches("### ")));
+            out.push_str("</h3>");
+        } else if trimmed.starts_with("## ") {
+            out.push_str("<h2>");
+            out.push_str(&escape_inline(trimmed.trim_start_matches("## ")));
+            out.push_str("</h2>");
+        } else if trimmed.starts_with("# ") {
+            out.push_str("<h2>");
+            out.push_str(&escape_inline(trimmed.trim_start_matches("# ")));
+            out.push_str("</h2>");
+        } else if trimmed.starts_with("> ") {
+            out.push_str("<blockquote>");
+            out.push_str(&escape_inline(trimmed.trim_start_matches("> ")));
+            out.push_str("</blockquote>");
+        } else if trimmed == "-" || trimmed.starts_with("- ") {
+            // 连续的 - 行合并为一个 ul
+            let mut items = Vec::new();
+            while i < lines.len() {
+                let t = lines[i].trim();
+                if t == "-" || t.starts_with("- ") {
+                    items.push(t.trim_start_matches('-').trim_start());
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            out.push_str("<ul>");
+            for item in items {
+                out.push_str("<li>");
+                out.push_str(&escape_inline(item));
+                out.push_str("</li>");
+            }
+            out.push_str("</ul>");
+            continue;
+        } else if !trimmed.is_empty() {
+            out.push_str("<p>");
+            out.push_str(&escape_inline(line));
+            out.push_str("</p>");
+        }
+        i += 1;
+    }
+    out
 }
 
 #[async_trait]
