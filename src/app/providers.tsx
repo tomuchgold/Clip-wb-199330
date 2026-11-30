@@ -22,7 +22,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={{ showError, error }}>
       {children}
       {error && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg bg-red-600 px-4 py-3 text-sm text-white shadow-lg">
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg bg-[var(--danger)] px-4 py-3 text-sm text-white shadow-lg">
           {error}
         </div>
       )}
