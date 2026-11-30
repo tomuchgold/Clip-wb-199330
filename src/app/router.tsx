@@ -1,14 +1,16 @@
 import { save } from "@tauri-apps/plugin-dialog";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { subscribe, EVENTS } from "./events";
 import { bridgeApi } from "../features/bridge/api";
 import type { ExportFormat } from "../features/bridge/types";
 import CaptureToggle from "../features/capture/components/CaptureToggle";
+import { composeApi } from "../features/compose/api";
 import ComposerCanvas from "../features/compose/components/ComposerCanvas";
 import { useComposeStore } from "../features/compose/store";
 import type { LibraryItem } from "../features/library/types";
 import { platformApi } from "../features/platform/api";
 import RawStream from "../features/workspace/RawStream";
+import { useLayoutStore } from "../features/workspace/layoutStore";
 import { useRawStore } from "../features/workspace/store";
 import { useToast } from "./providers";
 
@@ -24,24 +26,55 @@ function Workspace() {
     refreshBlocks,
   } = useComposeStore();
   const bindRaw = useRawStore((s) => s.bind);
+  const togglePin = useRawStore((s) => s.togglePin);
+  const { sidebarWidth, compact, setSidebarWidth, setCompact } = useLayoutStore();
   const { showError } = useToast();
+  const [usedIds, setUsedIds] = useState<Set<number>>(new Set());
+  const dragging = useRef(false);
 
   useEffect(() => {
     void loadPages();
+    void composeApi.usedItemIds().then((ids) => setUsedIds(new Set(ids))).catch(() => undefined);
     let cleanupRaw: (() => void) | undefined;
     let cleanupCompose: (() => void) | undefined;
     void bindRaw().then((fn) => {
       cleanupRaw = fn;
     });
-    // 单窗口内页面/块变化统一在这里响应，ComposerCanvas 不再重复订阅
-    void subscribe<void>(EVENTS.composeChanged, () => void loadPages()).then((fn) => {
+    // 页面/块变化统一在这里响应；同时刷新"已用"标记
+    void subscribe<void>(EVENTS.composeChanged, () => {
+      void loadPages();
+      void composeApi.usedItemIds().then((ids) => setUsedIds(new Set(ids))).catch(() => undefined);
+    }).then((fn) => {
       cleanupCompose = fn;
     });
+    // 原料插入为块后，当前窗口不会收到 composeChanged 之外的刷新，这里主动同步一次
+    void subscribe<void>(EVENTS.libraryChanged, () => {
+      void composeApi.usedItemIds().then((ids) => setUsedIds(new Set(ids))).catch(() => undefined);
+    }).then(() => undefined);
     return () => {
       cleanupRaw?.();
       cleanupCompose?.();
     };
   }, [loadPages, bindRaw]);
+
+  // 拖动分隔线
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      if (!dragging.current) return;
+      setSidebarWidth(e.clientX);
+    };
+    const onUp = () => {
+      dragging.current = false;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [setSidebarWidth]);
 
   // 点原料：确保有页面 → 插入为块 → 刷新画布。全程不切窗口。
   const handlePick = async (item: LibraryItem) => {
@@ -53,6 +86,8 @@ function Workspace() {
       }
       await bridgeApi.insertItemAsBlock(item.id, pageId);
       await refreshBlocks(pageId);
+      const ids = await composeApi.usedItemIds();
+      setUsedIds(new Set(ids));
     } catch (error) {
       showError(String(error));
     }
@@ -96,20 +131,62 @@ function Workspace() {
     }
   };
 
+  const copyRichText = async () => {
+    if (!currentPageId) {
+      showError("请先创建一个页面");
+      return;
+    }
+    try {
+      await bridgeApi.copyPageAsRichText(currentPageId);
+    } catch (error) {
+      showError(String(error));
+    }
+  };
+
+  const startDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    dragging.current = true;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  };
+
   return (
     <div className="flex h-full flex-col bg-slate-100">
       {/* 顶栏：应用名 + 捕获 + 导出 */}
-      <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 py-2.5">
+      <header
+        className={`flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white ${
+          compact ? "px-3 py-1.5" : "px-4 py-2.5"
+        }`}
+      >
         <span className="text-base font-semibold text-slate-900">clip199</span>
         <span className="text-xs text-slate-300">|</span>
         <CaptureToggle compact />
         <div className="ml-auto flex items-center gap-2">
+          {/* 紧凑布局切换 */}
+          <button
+            className={`rounded px-2 py-1.5 text-xs ${
+              compact ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+            }`}
+            onClick={() => setCompact(!compact)}
+            title="切换紧凑布局"
+          >
+            {compact ? "紧凑" : "标准"}
+          </button>
           {currentPageId && (
             <button
               className="rounded px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
               onClick={() => void bridgeApi.copyPageToClipboard(currentPageId)}
             >
               复制全文
+            </button>
+          )}
+          {currentPageId && (
+            <button
+              className="rounded px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
+              onClick={() => void copyRichText()}
+              title="带格式复制，可直接粘贴到微信 / Word"
+            >
+              复制富文本
             </button>
           )}
           <button
@@ -135,7 +212,11 @@ function Workspace() {
       </header>
 
       {/* 页面标签条 */}
-      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-200 bg-white px-3 py-1.5">
+      <div
+        className={`flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-200 bg-white ${
+          compact ? "px-2 py-1" : "px-3 py-1.5"
+        }`}
+      >
         {pages.map((page) => (
           <div
             key={page.id}
@@ -149,7 +230,7 @@ function Workspace() {
               {page.title}
             </button>
             <button
-              className={`text-[11px] ${page.id === currentPageId ? "text-slate-300" : "text-slate-300 group-hover:text-slate-500"}`}
+              className="text-[11px] text-slate-300 group-hover:text-slate-500"
               onClick={() => {
                 const next = window.prompt("重命名页面", page.title);
                 if (next) void renamePage(page.id, next);
@@ -159,7 +240,7 @@ function Workspace() {
               ✎
             </button>
             <button
-              className={`text-[11px] ${page.id === currentPageId ? "text-slate-300" : "text-slate-300 group-hover:text-red-500"}`}
+              className="text-[11px] text-slate-300 group-hover:text-red-500"
               onClick={() => void deletePage(page.id)}
               title="删除"
             >
@@ -176,10 +257,22 @@ function Workspace() {
         </button>
       </div>
 
-      {/* 主体：左原料流 + 右编辑器 */}
+      {/* 主体：可调宽原料流 + 拖动条 + 编辑器 */}
       <div className="flex min-h-0 flex-1">
-        <RawStream onPick={(item) => void handlePick(item)} />
-        <ComposerCanvas embedded />
+        <RawStream
+          onPick={(item) => void handlePick(item)}
+          width={sidebarWidth}
+          compact={compact}
+          usedIds={usedIds}
+          onTogglePin={(item) => void togglePin(item)}
+        />
+        {/* 拖动分隔线 */}
+        <div
+          className="w-1.5 shrink-0 cursor-col-resize bg-slate-200 transition hover:bg-sky-400"
+          onMouseDown={startDrag}
+          title="拖动调整左侧宽度"
+        />
+        <ComposerCanvas embedded compact={compact} />
       </div>
     </div>
   );
