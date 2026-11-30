@@ -171,6 +171,65 @@ impl BridgeService {
         Ok(target_relative.replace('\\', "/"))
     }
 
+    /// 裁剪图片块：按比例居中裁剪，生成新图片并替换块的图片路径。
+    /// ratio: "original" | "1:1" | "16:9" | "4:3" | "3:4"
+    pub async fn crop_block_image(&self, block_id: i64, ratio: &str) -> AppResult<Block> {
+        let block = self
+            .compose
+            .get_block(block_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("块 #{block_id}")))?;
+        if block.kind != BlockType::Image {
+            return Err(AppError::Invalid("只有图片块可以裁剪".into()));
+        }
+        let current = block
+            .image_path
+            .as_deref()
+            .ok_or_else(|| AppError::Invalid("图片块缺少资源文件".into()))?;
+
+        // 前端拿到的是绝对路径，这里统一解析：绝对路径直接用，相对路径基于 app_data_dir
+        let source = {
+            let p = Path::new(current);
+            if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                self.app_data_dir.join(p)
+            }
+        };
+        let bytes = tokio::fs::read(&source).await?;
+        let img = image::load_from_memory(&bytes)?;
+
+        let dynamic = match ratio {
+            "original" => img,
+            "1:1" => crop_center(&img, 1.0, 1.0),
+            "16:9" => crop_center(&img, 16.0, 9.0),
+            "4:3" => crop_center(&img, 4.0, 3.0),
+            "3:4" => crop_center(&img, 3.0, 4.0),
+            other => return Err(AppError::Invalid(format!("不支持的裁剪比例: {other}"))),
+        };
+
+        let relative = format!("assets/blocks/{}.png", Uuid::new_v4());
+        let target = self.app_data_dir.join(&relative);
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        let mut png = Vec::new();
+        dynamic.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+        tokio::fs::write(&target, &png).await?;
+
+        self.compose
+            .update_block_image(block_id, &relative.replace('\\', "/"))
+            .await?;
+
+        let mut updated = self
+            .compose
+            .get_block(block_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("块 #{block_id}")))?;
+        updated.image_path = crate::db::absolute_asset(&self.app_data_dir, updated.image_path.as_deref());
+        Ok(updated)
+    }
+
     pub async fn export_html(&self, page_id: i64, output: &Path) -> AppResult<String> {
         let page = self.page(page_id).await?;
         let blocks = self.list_blocks(page_id).await?;
@@ -237,6 +296,29 @@ impl BridgeService {
             .map_err(|e| AppError::Clipboard(e.to_string()))?;
         Ok(())
     }
+}
+
+/// 按目标宽高比居中裁剪，尽量取最大矩形。
+fn crop_center(img: &image::DynamicImage, target_w: f64, target_h: f64) -> image::DynamicImage {
+    let (w, h) = (img.width(), img.height());
+    let target_ratio = target_w / target_h;
+    let current_ratio = w as f64 / h as f64;
+
+    let (crop_w, crop_h) = if current_ratio > target_ratio {
+        // 图更宽：以高为准，裁宽度
+        let ch = h;
+        let cw = (h as f64 * target_ratio).round() as u32;
+        (cw.max(1), ch)
+    } else {
+        // 图更高：以宽为准，裁高度
+        let cw = w;
+        let ch = (w as f64 / target_ratio).round() as u32;
+        (cw, ch.max(1))
+    };
+
+    let x = (w.saturating_sub(crop_w)) / 2;
+    let y = (h.saturating_sub(crop_h)) / 2;
+    img.crop_imm(x, y, crop_w, crop_h)
 }
 
 /// 从完整 HTML 文档中提取 body 内的片段，作为剪贴板的 HTML 内容。
