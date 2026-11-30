@@ -9,9 +9,12 @@ export default function Button({
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
   const styles: Record<Variant, string> = {
-    primary: "bg-sky-600 text-white hover:bg-sky-700",
-    secondary: "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50",
-    danger: "bg-white text-red-600 ring-1 ring-red-200 hover:bg-red-50",
+    primary:
+      "bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)]",
+    secondary:
+      "bg-[var(--panel2)] text-[var(--text)] ring-1 ring-[var(--line)] hover:bg-[var(--hover)]",
+    danger:
+      "bg-[var(--danger-bg)] text-[var(--danger)] ring-1 ring-[var(--line)] hover:opacity-80",
   };
   return (
     <button
