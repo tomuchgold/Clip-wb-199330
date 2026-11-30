@@ -135,7 +135,10 @@ export default function BlockView({
           {longText && (
             <button
               className="rounded px-1.5 py-0.5 transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
-              onClick={() => setCollapsed((v) => !v)}
+              onClick={() => {
+                setCollapsed((v) => !v);
+                setSource(false);
+              }}
               title="折叠到 5 行"
             >
               {collapsed ? "展开" : "折叠"}
