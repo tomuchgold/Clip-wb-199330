@@ -1,12 +1,65 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { useState } from "react";
+import { bridgeApi } from "../../bridge/api";
 
-export default function ImageBlock({ path }: { path: string | null }) {
+const RATIOS = [
+  { key: "original", label: "原图" },
+  { key: "1:1", label: "1:1" },
+  { key: "16:9", label: "16:9" },
+  { key: "4:3", label: "4:3" },
+  { key: "3:4", label: "3:4" },
+];
+
+export default function ImageBlock({
+  path,
+  blockId,
+  onCropped,
+}: {
+  path: string | null;
+  blockId: number;
+  onCropped?: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   if (!path) return <div className="text-sm text-slate-400">图片资源缺失</div>;
+
+  const crop = async (ratio: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await bridgeApi.cropBlockImage(blockId, ratio);
+      onCropped?.();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <img
-      src={convertFileSrc(path)}
-      alt="页面图片"
-      className="max-h-[520px] w-full rounded-md border border-slate-200 object-contain"
-    />
+    <div className="space-y-2">
+      <img
+        src={convertFileSrc(path)}
+        alt="页面图片"
+        className="max-h-[520px] w-full rounded-md border border-slate-200 object-contain"
+      />
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-[11px] text-slate-400">裁剪</span>
+        {RATIOS.map((r) => (
+          <button
+            key={r.key}
+            disabled={busy}
+            onClick={() => void crop(r.key)}
+            className="rounded border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:border-sky-300 hover:bg-sky-50 disabled:opacity-50"
+          >
+            {r.label}
+          </button>
+        ))}
+        {busy && <span className="text-[11px] text-sky-500">处理中…</span>}
+        {error && <span className="text-[11px] text-red-500">{error}</span>}
+      </div>
+    </div>
   );
 }
