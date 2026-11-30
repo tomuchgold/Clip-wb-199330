@@ -7,6 +7,7 @@ import { create } from "zustand";
 export type BlockLayer = "normal" | "up" | "down";
 
 const KEY = "clip199.blockLayer";
+const ORDER_KEY = "clip199.blockOrder";
 
 function load(): Record<number, BlockLayer> {
   try {
@@ -31,14 +32,45 @@ function persist(layers: Record<number, BlockLayer>) {
   }
 }
 
+/** 块内两层的上下顺序：文字层在上 / 图片层在上 */
+export type InnerOrder = "textFirst" | "imageFirst";
+
 type LayerStore = {
   layers: Record<number, BlockLayer>;
+  /** 每个图文块自己的层序，没设过就跟随全局偏好 */
+  orders: Record<number, InnerOrder>;
   cycle: (id: number) => void;
   reset: (id: number) => void;
+  setOrder: (id: number, order: InnerOrder) => void;
+  clearOrders: () => void;
 };
+
+function loadOrders(): Record<number, InnerOrder> {
+  try {
+    const raw = localStorage.getItem(ORDER_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    const out: Record<number, InnerOrder> = {};
+    for (const [k, v] of Object.entries(parsed ?? {})) {
+      if (v === "textFirst" || v === "imageFirst") out[Number(k)] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function persistOrders(orders: Record<number, InnerOrder>) {
+  try {
+    localStorage.setItem(ORDER_KEY, JSON.stringify(orders));
+  } catch {
+    // 忽略
+  }
+}
 
 export const useBlockLayer = create<LayerStore>((set, get) => ({
   layers: load(),
+  orders: loadOrders(),
   cycle: (id) => {
     const cur = get().layers[id] ?? "normal";
     const next: BlockLayer = cur === "normal" ? "up" : cur === "up" ? "down" : "normal";
@@ -51,6 +83,15 @@ export const useBlockLayer = create<LayerStore>((set, get) => ({
     delete layers[id];
     persist(layers);
     set({ layers });
+  },
+  setOrder: (id, order) => {
+    const orders = { ...get().orders, [id]: order };
+    persistOrders(orders);
+    set({ orders });
+  },
+  clearOrders: () => {
+    persistOrders({});
+    set({ orders: {} });
   },
 }));
 
