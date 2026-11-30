@@ -6,6 +6,15 @@ import type { Block, Page } from "./types";
 const LAST_PAGE_KEY = "ui.lastPageId";
 let restoredOnce = false;
 
+export type TemplateKey = "heading" | "subheading" | "list" | "quote" | "code";
+export const TEMPLATES: Record<TemplateKey, { label: string; content: string }> = {
+  heading: { label: "标题", content: "# 标题" },
+  subheading: { label: "小标题", content: "## 小标题" },
+  list: { label: "清单", content: "- 项目一\n- 项目二" },
+  quote: { label: "引用", content: "> 引用内容" },
+  code: { label: "代码块", content: "```\n代码\n```" },
+};
+
 type ComposeStore = {
   pages: Page[];
   currentPageId: number | null;
@@ -18,6 +27,7 @@ type ComposeStore = {
   deletePage: (id: number) => Promise<void>;
   refreshBlocks: (pageId: number) => Promise<void>;
   addDivider: () => Promise<void>;
+  insertTemplate: (template: TemplateKey) => Promise<number | null>;
   addTextAfter: (id: number) => Promise<number | null>;
   mergeBlocks: (ids: number[]) => Promise<void>;
   updateText: (id: number, text: string) => Promise<void>;
@@ -98,6 +108,18 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
       await get().refreshBlocks(pageId);
     } catch (error) {
       console.error(error);
+    }
+  },
+  insertTemplate: async (template) => {
+    const pageId = get().currentPageId;
+    if (!pageId) return null;
+    try {
+      const created = await composeApi.createBlock(pageId, "text", TEMPLATES[template].content, null);
+      await get().refreshBlocks(pageId);
+      return created.id;
+    } catch (error) {
+      console.error(error);
+      return null;
     }
   },
   addTextAfter: async (id) => {
