@@ -4,6 +4,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { subscribe, EVENTS } from "../../../app/events";
 import EmptyState from "../../../shared/ui/EmptyState";
+import { useLayoutStore } from "../../workspace/layoutStore";
 import { bridgeApi } from "../../bridge/api";
 import { useDndSensors } from "../dnd/sensors";
 import { verticalListSortingStrategy } from "../dnd/sortable";
@@ -19,10 +20,13 @@ export default function ComposerCanvas({
   embedded = false,
   compact = false,
   editorWidth = "full",
+  layerOrder = "textFirst",
 }: {
   embedded?: boolean;
   compact?: boolean;
   editorWidth?: "narrow" | "wide" | "full";
+  /** 图文块里文字与图片谁在上（两个独立图层，互不遮挡） */
+  layerOrder?: "textFirst" | "imageFirst";
 }) {
   const {
     currentPageId,
@@ -37,6 +41,7 @@ export default function ComposerCanvas({
     setFocusBlock,
     requestEdit,
   } = useComposeStore();
+  const setLayerOrder = useLayoutStore((s) => s.setLayerOrder);
   const sensors = useDndSensors();
   const [titleDraft, setTitleDraft] = useState("");
   const [titleFocus, setTitleFocus] = useState(false);
@@ -81,9 +86,12 @@ export default function ComposerCanvas({
 
   const onDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (over && active.id !== over.id) {
-      void reorder(Number(active.id), Number(over.id));
-    }
+    if (!over || active.id === over.id) return;
+    const activeId = String(active.id);
+    const overId = String(over.id);
+    // 图片层只在块内换位，不参与整块排序
+    if (activeId.startsWith("media-") || overId.startsWith("media-")) return;
+    void reorder(Number(active.id), Number(over.id));
   };
 
   const handleNewBlock = (id: number) => {
@@ -218,7 +226,10 @@ export default function ComposerCanvas({
         ) : (
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext
-              items={blocks.map((b) => b.id)}
+              items={[
+                ...blocks.map((b) => b.id),
+                ...blocks.filter((b) => b.imagePath).map((b) => `media-${b.id}`),
+              ]}
               strategy={verticalListSortingStrategy}
             >
               <div className="space-y-1">
@@ -237,6 +248,8 @@ export default function ComposerCanvas({
                       <BlockView
                         block={block}
                         index={i + 1}
+                        layerOrder={layerOrder}
+                        setLayerOrder={setLayerOrder}
                         onNewBlock={handleNewBlock}
                         onMoveFocus={handleMoveFocus}
                         onFocusBlock={setFocusBlock}
