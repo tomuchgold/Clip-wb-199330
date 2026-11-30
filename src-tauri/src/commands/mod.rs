@@ -1,3 +1,4 @@
+pub mod assets;
 pub mod bridge;
 pub mod capture;
 pub mod compose;
