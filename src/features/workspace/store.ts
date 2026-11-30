@@ -19,6 +19,8 @@ type RawStore = {
   load: () => Promise<void>;
   /** 收到新捕获事件时插入前面（按 id 去重），不截断 */
   push: (item: LibraryItem) => void;
+  /** 置顶 / 取消置顶，置顶项排前面 */
+  togglePin: (item: LibraryItem) => Promise<void>;
   /** 勾选 / 取消勾选单条 */
   toggleSelect: (id: number) => void;
   /** 全选 / 取消全选 */
@@ -50,6 +52,18 @@ export const useRawStore = create<RawStore>((set, get) => ({
       if (state.items.some((i) => i.id === item.id)) return state;
       return { items: [item, ...state.items] };
     }),
+  togglePin: async (item) => {
+    try {
+      await libraryApi.pin(item.id, !item.isPinned);
+      set((state) => ({
+        items: state.items
+          .map((i) => (i.id === item.id ? { ...i, isPinned: !item.isPinned } : i))
+          .sort((a, b) => Number(b.isPinned) - Number(a.isPinned)),
+      }));
+    } catch {
+      // 忽略置顶失败
+    }
+  },
   toggleSelect: (id) =>
     set((state) => ({
       selected: state.selected.includes(id)
