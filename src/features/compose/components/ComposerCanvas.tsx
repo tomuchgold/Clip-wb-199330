@@ -1,14 +1,19 @@
 import { DndContext, closestCenter, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext } from "@dnd-kit/sortable";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { subscribe, EVENTS } from "../../../app/events";
-import Button from "../../../shared/ui/Button";
 import EmptyState from "../../../shared/ui/EmptyState";
 import { bridgeApi } from "../../bridge/api";
 import { useDndSensors } from "../dnd/sensors";
 import { verticalListSortingStrategy } from "../dnd/sortable";
-import { TEMPLATES, useComposeStore, type TemplateKey } from "../store";
+import { markdownToHtml } from "../markdown";
+import { useComposeStore } from "../store";
+import type { Block } from "../types";
 import BlockView from "./BlockView";
+
+/** 图片块实际是音频时（靠扩展名判定），预览里用 audio 播放。 */
+const AUDIO_EXT = /\.(mp3|m4a|wav|ogg|flac|aac)$/i;
 
 export default function ComposerCanvas({
   embedded = false,
@@ -23,17 +28,18 @@ export default function ComposerCanvas({
     currentPageId,
     pages,
     blocks,
+    preview,
     loadPages,
-    addDivider,
-    insertTemplate,
     addTextAfter,
-    mergeBlocks,
+    renamePage,
     reorder,
     refreshBlocks,
+    setFocusBlock,
+    requestEdit,
   } = useComposeStore();
   const sensors = useDndSensors();
-  const [checked, setChecked] = useState<number[]>([]);
-  const [showTemplates, setShowTemplates] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [titleFocus, setTitleFocus] = useState(false);
 
   useEffect(() => {
     // 单窗口模式下由 Workspace 统一加载页面与订阅事件，避免重复刷新
@@ -46,16 +52,13 @@ export default function ComposerCanvas({
     return () => unlisten?.();
   }, [embedded, loadPages]);
 
-  // 切换页面时清空勾选
-  useEffect(() => setChecked([]), [currentPageId]);
-  // 块变化后剔除已不存在的勾选
+  const page = pages.find((p) => p.id === currentPageId);
+  const title = page?.title ?? "未命名页面";
+
+  // 切换页面时把标题草稿同步成新页面
   useEffect(() => {
-    setChecked((prev) => {
-      const alive = new Set(blocks.map((b) => b.id));
-      const next = prev.filter((id) => alive.has(id));
-      return next.length === prev.length ? prev : next;
-    });
-  }, [blocks]);
+    setTitleDraft(title);
+  }, [title, currentPageId]);
 
   if (!currentPageId) {
     return (
@@ -67,7 +70,14 @@ export default function ComposerCanvas({
     );
   }
 
-  const title = pages.find((p) => p.id === currentPageId)?.title ?? "未命名页面";
+  const commitTitle = () => {
+    const next = titleDraft.trim();
+    if (!next || next === title) {
+      setTitleDraft(title);
+      return;
+    }
+    void renamePage(currentPageId, next);
+  };
 
   const onDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -76,25 +86,9 @@ export default function ComposerCanvas({
     }
   };
 
-  const toggleCheck = (id: number) =>
-    setChecked((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
-
-  const handleMerge = () => {
-    if (checked.length < 2) return;
-    void mergeBlocks(checked).then(() => setChecked([]));
-  };
-
   const handleNewBlock = (id: number) => {
     void addTextAfter(id).then((newId) => {
-      if (newId) {
-        setTimeout(() => {
-          document
-            .querySelector<HTMLTextAreaElement>(`textarea[data-block-id="${newId}"]`)
-            ?.focus();
-        }, 60);
-      }
+      if (newId) requestEdit(newId);
     });
   };
 
@@ -102,13 +96,10 @@ export default function ComposerCanvas({
     const index = blocks.findIndex((b) => b.id === id);
     const target = blocks[index + dir];
     if (!target || target.type !== "text") return;
-    document
-      .querySelector<HTMLTextAreaElement>(`textarea[data-block-id="${target.id}"]`)
-      ?.focus();
+    document.querySelector<HTMLTextAreaElement>(`textarea[data-block-id="${target.id}"]`)?.focus();
   };
 
   // 编辑器空白处粘贴：直接读取系统剪贴板插入为新块。
-  // 文本框内的粘贴交由文本框自身，不在此处理。
   const handleCanvasPaste = (e: React.ClipboardEvent<HTMLElement>) => {
     const target = e.target as HTMLElement;
     if (target.tagName === "TEXTAREA" || target.tagName === "INPUT") return;
@@ -144,13 +135,37 @@ export default function ComposerCanvas({
     />
   );
 
-  // 编辑区宽度：narrow 适中阅读宽度 / wide 宽 / full 铺满窗口
   const widthClass =
-    editorWidth === "narrow"
-      ? "max-w-3xl"
-      : editorWidth === "wide"
-        ? "max-w-6xl"
-        : "max-w-none";
+    editorWidth === "narrow" ? "max-w-3xl" : editorWidth === "wide" ? "max-w-6xl" : "max-w-none";
+
+  /** 预览态：块按 Markdown 渲染成只读排版 */
+  const renderPreview = (block: Block) => {
+    if (block.type === "divider") {
+      return <hr className="my-6 border-0 border-t border-[var(--line)]" />;
+    }
+    const media = block.imagePath ? convertFileSrc(block.imagePath) : null;
+    const isAudio = block.imagePath ? AUDIO_EXT.test(block.imagePath) : false;
+    return (
+      <div className="py-1">
+        {block.type === "text" && block.contentText && (
+          <div
+            className="md-preview text-[15px] leading-8 text-[var(--text)]"
+            dangerouslySetInnerHTML={{ __html: markdownToHtml(block.contentText) }}
+          />
+        )}
+        {media &&
+          (isAudio ? (
+            <audio controls src={media} className="my-3 w-full" />
+          ) : (
+            <img
+              src={media}
+              alt="图片"
+              className="my-3 max-h-[520px] w-full rounded-md border border-[var(--line)] object-contain"
+            />
+          ))}
+      </div>
+    );
+  };
 
   return (
     <main
@@ -159,91 +174,80 @@ export default function ComposerCanvas({
       tabIndex={-1}
     >
       <div
-        className={`mx-auto rounded-xl border border-[var(--line)] page-surface bg-[var(--panel)] shadow-sm ${widthClass} ${
+        className={`page-surface mx-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-sm ${widthClass} ${
           compact ? "p-6" : "p-8 md:p-10"
         }`}
       >
-        <div
-          className={`flex items-center justify-between border-b border-[var(--line)] ${
-            compact ? "mb-4 pb-2" : "mb-6 pb-4"
-          }`}
-        >
-          <h1 className="text-2xl font-semibold text-[var(--head)]">{title}</h1>
-          <div className="flex items-center gap-2">
-            {checked.length >= 2 && (
-              <button
-                className="rounded bg-[var(--accent)] px-2.5 py-1.5 text-xs font-medium text-[var(--on-accent)] transition hover:bg-[var(--accent-hover)]"
-                onClick={handleMerge}
-              >
-                合并选中 ({checked.length})
-              </button>
-            )}
-            {checked.length > 0 && (
-              <button
-                className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)]"
-                onClick={() => setChecked([])}
-              >
-                取消勾选
-              </button>
-            )}
-            <div className="relative">
-              <Button onClick={() => setShowTemplates((v) => !v)}>＋ 模板</Button>
-              {showTemplates && (
-                <div className="absolute right-0 top-full z-20 mt-1 w-28 rounded-md border border-[var(--line)] bg-[var(--panel)] py-1 shadow-lg">
-                  {(Object.keys(TEMPLATES) as TemplateKey[]).map((key) => (
-                    <button
-                      key={key}
-                      className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
-                      onClick={() => {
-                        setShowTemplates(false);
-                        void insertTemplate(key).then((id) => {
-                          if (id) {
-                            setTimeout(() => {
-                              document
-                                .querySelector<HTMLTextAreaElement>(`textarea[data-block-id="${id}"]`)
-                                ?.focus();
-                            }, 60);
-                          }
-                        });
-                      }}
-                    >
-                      {TEMPLATES[key].label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <Button onClick={() => void addDivider()}>分隔线</Button>
-          </div>
+        <div className={`border-b border-[var(--line)] ${compact ? "mb-4 pb-2" : "mb-6 pb-4"}`}>
+          <input
+            value={titleFocus ? titleDraft : title}
+            onFocus={() => {
+              setTitleDraft(title);
+              setTitleFocus(true);
+            }}
+            onChange={(e) => setTitleDraft(e.target.value)}
+            onBlur={() => {
+              setTitleFocus(false);
+              commitTitle();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                (e.target as HTMLInputElement).blur();
+              }
+              if (e.key === "Escape") {
+                setTitleDraft(title);
+                setTitleFocus(false);
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
+            placeholder="无标题"
+            title="点一下直接改名，标签页同步"
+            className="w-full rounded-md border border-transparent bg-transparent px-1 py-0.5 text-2xl font-semibold text-[var(--head)] outline-none transition placeholder:text-[var(--dim)] hover:border-[var(--line)] focus:border-[var(--accent)] focus:bg-[var(--input)]"
+          />
         </div>
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-          <SortableContext
-            items={blocks.map((b) => b.id)}
-            strategy={verticalListSortingStrategy}
-          >
-            <div className="space-y-1">
-              {dropZone(0)}
-              {blocks.length === 0 ? (
-                <EmptyState
-                  text={embedded ? "点左侧原料插入，或直接 Ctrl+V 粘贴" : "从素材库插入内容，开始创作"}
-                />
-              ) : (
-                blocks.map((block, i) => (
-                  <div key={block.id}>
-                    <BlockView
-                      block={block}
-                      checked={checked.includes(block.id)}
-                      onToggleCheck={toggleCheck}
-                      onNewBlock={handleNewBlock}
-                      onMoveFocus={handleMoveFocus}
-                    />
-                    {dropZone(i + 1)}
-                  </div>
-                ))
-              )}
-            </div>
-          </SortableContext>
-        </DndContext>
+
+        {preview ? (
+          <div>
+            {blocks.length === 0 ? (
+              <EmptyState text="这一页还没有内容" />
+            ) : (
+              blocks.map((b) => <div key={b.id}>{renderPreview(b)}</div>)
+            )}
+          </div>
+        ) : (
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <SortableContext
+              items={blocks.map((b) => b.id)}
+              strategy={verticalListSortingStrategy}
+            >
+              <div className="space-y-1">
+                {dropZone(0)}
+                {blocks.length === 0 ? (
+                  <EmptyState
+                    text={
+                      embedded
+                        ? "点左侧原料插入，或直接 Ctrl+V 粘贴"
+                        : "从素材库插入内容，开始创作"
+                    }
+                  />
+                ) : (
+                  blocks.map((block, i) => (
+                    <div key={block.id}>
+                      <BlockView
+                        block={block}
+                        onNewBlock={handleNewBlock}
+                        onMoveFocus={handleMoveFocus}
+                        onFocusBlock={setFocusBlock}
+                      />
+                      {dropZone(i + 1)}
+                    </div>
+                  ))
+                )}
+              </div>
+            </SortableContext>
+          </DndContext>
+        )}
       </div>
     </main>
   );
