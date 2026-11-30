@@ -24,6 +24,8 @@ pub struct NewBlockSource {
 pub trait BlockSourceRepository: Send + Sync {
     async fn insert(&self, source: &NewBlockSource, now: i64) -> AppResult<()>;
     async fn list_for_block(&self, block_id: i64) -> AppResult<Vec<BlockSource>>;
+    /// 返回所有已被插入为块（溯源引用）的素材 id，去重。
+    async fn used_item_ids(&self) -> AppResult<Vec<i64>>;
 }
 
 impl BlockSourceRepository for SqliteBlockSourceRepository {
@@ -50,6 +52,15 @@ impl BlockSourceRepository for SqliteBlockSourceRepository {
              source_captured_at, created_at FROM block_sources WHERE block_id = ?",
         )
         .bind(block_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    async fn used_item_ids(&self) -> AppResult<Vec<i64>> {
+        Ok(sqlx::query_scalar::<_, i64>(
+            "SELECT DISTINCT clipboard_item_id FROM block_sources \
+             WHERE clipboard_item_id IS NOT NULL",
+        )
         .fetch_all(&self.pool)
         .await?)
     }
