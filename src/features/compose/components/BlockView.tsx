@@ -27,6 +27,7 @@ export default function BlockView({
   });
   const updateText = useComposeStore((s) => s.updateText);
   const deleteBlock = useComposeStore((s) => s.deleteBlock);
+  const refreshBlocks = useComposeStore((s) => s.refreshBlocks);
 
   return (
     <div
@@ -77,7 +78,13 @@ export default function BlockView({
           onPaste={onPaste}
         />
       )}
-      {block.type === "image" && <ImageBlock path={block.imagePath} />}
+      {block.type === "image" && (
+        <ImageBlock
+          path={block.imagePath}
+          blockId={block.id}
+          onCropped={() => void refreshBlocks(block.pageId)}
+        />
+      )}
       {block.type === "divider" && <DividerBlock />}
     </div>
   );
