@@ -112,6 +112,8 @@ pub fn run() {
             commands::bridge::bridge_paste_clipboard_as_block,
             commands::bridge::bridge_crop_block_image,
             commands::bridge::bridge_save_block_image,
+            commands::assets::asset_read_data_url,
+            commands::assets::asset_store_file,
             commands::bridge::bridge_insert_media,
             commands::bridge::bridge_import_html,
             commands::bridge::bridge_export_html,
