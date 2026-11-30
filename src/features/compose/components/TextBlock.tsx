@@ -1,19 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { markdownToHtml } from "../markdown";
+import { useComposeStore } from "../store";
 
-/// 根据首行 Markdown 标记推导编辑器内的视觉样式
-function previewClass(text: string): string {
-  const first = (text.split("\n")[0] ?? "").trimStart();
-  if (first.startsWith("### ")) return "text-lg font-semibold text-[var(--head)]";
-  if (first.startsWith("## ")) return "text-xl font-semibold text-[var(--head)]";
-  if (first.startsWith("# ")) return "text-2xl font-bold text-[var(--head)]";
-  if (first.startsWith("- ") || first === "-") return "pl-4 list-disc text-[var(--text)]";
-  if (first.startsWith("> "))
-    return "border-l-4 border-[var(--line)] pl-3 text-[var(--muted)] italic";
-  if (first.startsWith("```"))
-    return "font-mono text-sm bg-[var(--code-bg)] text-[var(--code-text)]";
-  return "text-[15px] leading-7 text-[var(--text)]";
-}
-
+/**
+ * 文字块：点开写源码，失焦即刻按 Markdown 渲染。
+ * 这就是「天然支持 Markdown」——写 `## 标题` 一离开就变标题，
+ * 不用记按钮，也不用切模式。
+ */
 export default function TextBlock({
   text,
   blockId,
@@ -21,7 +14,6 @@ export default function TextBlock({
   onNewBlock,
   onMoveFocus,
   onDeleteEmpty,
-  onPaste,
 }: {
   text: string | null;
   blockId: number;
@@ -29,19 +21,67 @@ export default function TextBlock({
   onNewBlock?: () => void;
   onMoveFocus?: (dir: -1 | 1) => void;
   onDeleteEmpty?: () => void;
-  onPaste?: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
 }) {
   const [value, setValue] = useState(text ?? "");
+  const [editing, setEditing] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const pendingEditId = useComposeStore((s) => s.pendingEditId);
+  const requestEdit = useComposeStore((s) => s.requestEdit);
+
+  // 新建块：挂载后立刻进入编辑态
+  useEffect(() => {
+    if (pendingEditId === blockId) {
+      setEditing(true);
+      requestEdit(null);
+    }
+  }, [pendingEditId, blockId, requestEdit]);
 
   useEffect(() => {
     setValue(text ?? "");
   }, [text]);
 
+  // 进入编辑态：自动聚焦，光标放到末尾；占位空格自动清掉
+  useEffect(() => {
+    if (!editing) return;
+    const el = ref.current;
+    if (!el) return;
+    if (!value.trim()) setValue("");
+    el.focus();
+    const end = el.value.length;
+    el.setSelectionRange(end, end);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+
   const commit = () => {
-    if (value !== text && value.trim()) onCommit(value);
-    else if (value !== text) setValue(text ?? "");
+    const prev = text ?? "";
+    if (value !== prev && value.trim()) {
+      onCommit(value);
+    } else if (value !== prev) {
+      setValue(prev);
+      if (!prev.trim()) onDeleteEmpty?.();
+    }
   };
+
+  if (!editing) {
+    const empty = !value.trim();
+    return (
+      <div
+        onClick={() => setEditing(true)}
+        title="点一下编辑，Markdown 即时渲染"
+        className={`cursor-text rounded-md border border-transparent px-2 py-2 transition hover:border-[var(--line)] hover:bg-[var(--panel2)] ${
+          empty
+            ? "text-sm text-[var(--dim)]"
+            : "md-preview text-[15px] leading-8 text-[var(--text)]"
+        }`}
+      >
+        {empty ? (
+          <span>点这里开始写 · 支持 # 标题 / - 列表 / &gt; 引用 / **粗体**</span>
+        ) : (
+          <div dangerouslySetInnerHTML={{ __html: markdownToHtml(value) }} />
+        )}
+      </div>
+    );
+  }
 
   return (
     <textarea
@@ -49,14 +89,24 @@ export default function TextBlock({
       data-block-id={blockId}
       value={value}
       onChange={(e) => setValue(e.target.value)}
-      onBlur={commit}
-      onPaste={onPaste}
+      onBlur={() => {
+        setEditing(false);
+        commit();
+      }}
       onKeyDown={(e) => {
         // Ctrl+Enter：在当前块后插一个新块
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
           e.preventDefault();
           commit();
+          setEditing(false);
           onNewBlock?.();
+          return;
+        }
+        // Esc：退出编辑，回到渲染态
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setEditing(false);
+          commit();
           return;
         }
         // 空块按 Backspace/Delete：删除当前块
@@ -71,9 +121,9 @@ export default function TextBlock({
           onMoveFocus?.(e.key === "ArrowUp" ? -1 : 1);
         }
       }}
-      rows={Math.max(2, Math.min(16, value.split("\n").length))}
-      className={`w-full resize-y rounded-md border border-transparent bg-transparent p-2 outline-none transition placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:bg-[var(--input)] focus:ring-2 focus:ring-[var(--ring)] ${previewClass(value)}`}
-      placeholder="# 标题 · - 列表 · > 引用 · ``` 代码 · Ctrl+Enter 新块"
+      rows={Math.max(3, Math.min(20, value.split("\n").length))}
+      className="w-full resize-y rounded-md border border-[var(--accent)] bg-[var(--input)] p-2 font-mono text-[14px] leading-7 text-[var(--text)] outline-none ring-2 ring-[var(--ring)]"
+      placeholder={"# 标题\n- 列表\n> 引用\n**粗体**"}
     />
   );
 }
