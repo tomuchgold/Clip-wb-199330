@@ -1,5 +1,5 @@
 import { cmd } from "../../shared/lib/ipc";
-import type { Block } from "../compose/types";
+import type { Block, Page } from "../compose/types";
 
 export const bridgeApi = {
   insertItemAsBlock: (itemId: number, pageId: number) =>
@@ -10,6 +10,9 @@ export const bridgeApi = {
     cmd<Block>("bridge_paste_clipboard_as_block", { pageId }),
   cropBlockImage: (blockId: number, ratio: string) =>
     cmd<Block>("bridge_crop_block_image", { blockId, ratio }),
+  insertMedia: (pageId: number, sourcePath: string) =>
+    cmd<Block>("bridge_insert_media", { pageId, sourcePath }),
+  importHtml: (sourcePath: string) => cmd<Page>("bridge_import_html", { sourcePath }),
   copyPageAsRichText: (pageId: number) =>
     cmd<void>("bridge_copy_page_as_rich_text", { pageId }),
   exportHtml: (pageId: number, outputPath: string) =>
