@@ -122,6 +122,8 @@ function Workspace() {
     sidebarWidth,
     compact,
     editorWidth,
+    layerOrder,
+    setLayerOrder,
     appName,
     setSidebarWidth,
     setCompact,
@@ -495,7 +497,7 @@ function Workspace() {
         </div>
       </header>
 
-      {/* 页面标签条 */}
+      {/* 页面标签条：左边是文档标签，右边是"原料 / 文档"视图切换（PS 式的两层） */}
       <div
         className={`flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--line)] bg-[var(--panel)] ${
           compact ? "px-2 py-1" : "px-3 py-1.5"
@@ -546,6 +548,15 @@ function Workspace() {
         >
           + 新页面
         </button>
+
+        {/* 文字层 / 图层的相对位置：谁也不压谁 */}
+        <button
+          onClick={() => setLayerOrder(layerOrder === "textFirst" ? "imageFirst" : "textFirst")}
+          className="ml-auto shrink-0 rounded border border-[var(--line)] px-2 py-1 text-[11px] text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
+          title="图文块里文字与图片的上下关系（图层概念，互不遮挡）"
+        >
+          {layerOrder === "textFirst" ? "文字在上" : "图片在上"}
+        </button>
       </div>
 
       {/* 主体：可调宽原料流 + 拖动条 + 编辑器 */}
@@ -563,7 +574,7 @@ function Workspace() {
           onMouseDown={startDrag}
           title="拖动调整左侧宽度"
         />
-        <ComposerCanvas embedded compact={compact} editorWidth={editorWidth} />
+        <ComposerCanvas embedded compact={compact} editorWidth={editorWidth} layerOrder={layerOrder} />
       </div>
     </div>
   );
