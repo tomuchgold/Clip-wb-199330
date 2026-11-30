@@ -2,6 +2,166 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================
+   配色主题
+   四套主题共用一个变量名，切换只换 data-theme。
+   变量名对齐「底色 / 面板 / 描边 / 文字」的层级关系，
+   组件里用 bg-[var(--panel)] 这类写法，不写死颜色。
+   ============================================================ */
+:root,
+html[data-theme="paper"] {
+  --bg: #f6efe2;
+  --panel: #fbf6ec;
+  --panel2: #f1e8d7;
+  --panel3: #efe4d2;
+  --line: #e0d3bf;
+  --line-soft: #e6d9c6;
+  --text: #4a3f33;
+  --muted: #7d6e5c;
+  --dim: #a59684;
+  --head: #3b3126;
+  --soft: #57493a;
+  --accent: #b06b3a;
+  --accent-hover: #96552a;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(176, 107, 58, 0.12);
+  --ring: rgba(176, 107, 58, 0.32);
+  --hover: #efe4d2;
+  --hover-line: #cbb695;
+  --active: #efe1cc;
+  --input: #fffdf7;
+  --pill-bg: #f0e2cc;
+  --pill-line: #dcc4a5;
+  --pill-text: #8a5a2d;
+  --green: #5f7d4f;
+  --green-bg: rgba(95, 125, 79, 0.14);
+  --gold: #a97b25;
+  --danger: #a23e2f;
+  --danger-bg: rgba(162, 62, 47, 0.1);
+  --code-bg: #f3ebdc;
+  --code-text: #4a3f33;
+  --caret: #b06b3a;
+  --shadow: rgba(90, 70, 40, 0.16);
+  --scroll: #d3c1a6;
+  color-scheme: light;
+}
+
+html[data-theme="runoob"] {
+  --bg: #ffffff;
+  --panel: #f7f7f7;
+  --panel2: #efefef;
+  --panel3: #e8f5e9;
+  --line: #e0e0e0;
+  --line-soft: #eeeeee;
+  --text: #333333;
+  --muted: #666666;
+  --dim: #999999;
+  --head: #222222;
+  --soft: #444444;
+  --accent: #4caf50;
+  --accent-hover: #3d8b40;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(76, 175, 80, 0.12);
+  --ring: rgba(76, 175, 80, 0.32);
+  --hover: #eef4ea;
+  --hover-line: #b9d8b3;
+  --active: #e8f5e9;
+  --input: #ffffff;
+  --pill-bg: #e8f5e9;
+  --pill-line: #b9ddb6;
+  --pill-text: #2e7d32;
+  --green: #2e7d32;
+  --green-bg: rgba(46, 125, 50, 0.12);
+  --gold: #c77700;
+  --danger: #c7254e;
+  --danger-bg: rgba(199, 37, 78, 0.08);
+  --code-bg: #f7f7f7;
+  --code-text: #333333;
+  --caret: #4caf50;
+  --shadow: rgba(0, 0, 0, 0.14);
+  --scroll: #cfcfcf;
+  color-scheme: light;
+}
+
+html[data-theme="light"] {
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --panel2: #eef1f5;
+  --panel3: #e7ebef;
+  --line: #dfe3e8;
+  --line-soft: #e7ebef;
+  --text: #1f2328;
+  --muted: #57606a;
+  --dim: #8b949e;
+  --head: #11161c;
+  --soft: #2d333b;
+  --accent: #e0303f;
+  --accent-hover: #c92533;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(224, 48, 63, 0.1);
+  --ring: rgba(224, 48, 63, 0.28);
+  --hover: #eef1f4;
+  --hover-line: #c6ccd4;
+  --active: #e7f0fb;
+  --input: #f6f8fa;
+  --pill-bg: #fdecee;
+  --pill-line: #f4c2c8;
+  --pill-text: #c92533;
+  --green: #2f8f5b;
+  --green-bg: rgba(47, 143, 91, 0.12);
+  --gold: #b37500;
+  --danger: #cf222e;
+  --danger-bg: rgba(207, 34, 46, 0.08);
+  --code-bg: #f6f8fa;
+  --code-text: #24292f;
+  --caret: #e0303f;
+  --shadow: rgba(15, 25, 40, 0.16);
+  --scroll: #c6ccd4;
+  color-scheme: light;
+}
+
+html[data-theme="dark"] {
+  --bg: #0b0b11;
+  --panel: #13131c;
+  --panel2: #181823;
+  --panel3: #1b1b27;
+  --line: #252536;
+  --line-soft: #20202f;
+  --text: #e9e9f2;
+  --muted: #9a9ab0;
+  --dim: #6d6d85;
+  --head: #ffffff;
+  --soft: #cfcfde;
+  --accent: #ff2442;
+  --accent-hover: #ff3d58;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(255, 36, 66, 0.14);
+  --ring: rgba(255, 36, 66, 0.36);
+  --hover: #1b1b27;
+  --hover-line: #3a3a50;
+  --active: #221621;
+  --input: #12121b;
+  --pill-bg: #1c1220;
+  --pill-line: #3a1f28;
+  --pill-text: #ff8f9d;
+  --green: #7ac6a0;
+  --green-bg: rgba(122, 198, 160, 0.14);
+  --gold: #ffcc66;
+  --danger: #ff6b7f;
+  --danger-bg: rgba(255, 107, 127, 0.12);
+  --code-bg: #0c0c15;
+  --code-text: #d7d7e4;
+  --caret: #ff6b7f;
+  --shadow: rgba(0, 0, 0, 0.45);
+  --scroll: #33334a;
+  color-scheme: dark;
+}
+
+/* 纸张主题：正文页底色比面板更暖一点，避开绝对纯白 */
+html[data-theme="paper"] .page-surface {
+  background: #fdf8f0;
+}
+
 html,
 body,
 #root {
@@ -10,9 +170,11 @@ body,
 
 body {
   margin: 0;
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--bg);
+  color: var(--text);
   font-family: Inter, system-ui, -apple-system, "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 ::-webkit-scrollbar {
@@ -20,6 +182,27 @@ body {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--scroll);
   border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 表单控件跟随主题（复选框、滑块、光标） */
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+input[type="range"] {
+  accent-color: var(--accent);
+}
+textarea,
+input {
+  caret-color: var(--caret);
+}
+
+/* 选中文字的颜色也跟着主题走 */
+::selection {
+  background: var(--accent-soft);
+  color: var(--text);
 }
