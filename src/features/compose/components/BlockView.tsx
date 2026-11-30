@@ -36,9 +36,9 @@ export default function BlockView({
       className={cn(
         "group relative rounded-lg border px-3 py-2",
         checked
-          ? "border-sky-300 bg-sky-50/40"
-          : "border-transparent hover:border-slate-200 hover:bg-white",
-        isDragging && "z-10 border-sky-300 bg-white shadow-lg",
+          ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+          : "border-transparent hover:border-[var(--line)] hover:bg-[var(--panel2)]",
+        isDragging && "z-10 border-[var(--accent)] bg-[var(--panel)] shadow-lg",
       )}
     >
       <div className="mb-1 flex items-center justify-between gap-2 opacity-40 group-hover:opacity-100">
@@ -47,11 +47,11 @@ export default function BlockView({
             type="checkbox"
             checked={checked}
             onChange={() => onToggleCheck(block.id)}
-            className="h-3.5 w-3.5 accent-sky-600"
+            className="h-3.5 w-3.5"
             title="勾选以合并"
           />
           <button
-            className="cursor-grab text-sm text-slate-500"
+            className="cursor-grab text-sm text-[var(--dim)] hover:text-[var(--muted)]"
             {...attributes}
             {...listeners}
             aria-label="拖拽排序"
@@ -60,7 +60,7 @@ export default function BlockView({
           </button>
         </div>
         <button
-          className="text-sm text-red-500"
+          className="text-sm text-[var(--danger)] opacity-70 transition hover:opacity-100"
           onClick={() => void deleteBlock(block.id)}
           aria-label="删除块"
         >
