@@ -121,9 +121,76 @@ impl ComposeService {
         Ok(())
     }
 
+    /// 把多个块合并成一个文本块。
+    /// 文本取原文，图片用「[图片]」占位，分隔线用横线占位；
+    /// 合并后统一放到所选第一个块的位置，其余块删除。
+    pub async fn merge_blocks(&self, page_id: i64, ids: &[i64]) -> AppResult<Block> {
+        self.get_page(page_id).await?;
+        if ids.len() < 2 {
+            return Err(AppError::Invalid("请至少选择两个块".into()));
+        }
+
+        let mut blocks = Vec::new();
+        for id in ids {
+            let block = self
+                .blocks
+                .get(*id)
+                .await?
+                .ok_or_else(|| AppError::NotFound(format!("块 #{id}")))?;
+            if block.page_id != page_id {
+                return Err(AppError::Invalid("只能合并同一页面内的块".into()));
+            }
+            blocks.push(block);
+        }
+        blocks.sort_by(|a, b| {
+            a.sort_key
+                .partial_cmp(&b.sort_key)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        let sort_key = blocks[0].sort_key;
+        let mut parts: Vec<String> = Vec::new();
+        for block in &blocks {
+            match block.kind {
+                BlockType::Text => {
+                    if let Some(text) = &block.content_text {
+                        if !text.trim().is_empty() {
+                            parts.push(text.clone());
+                        }
+                    }
+                }
+                BlockType::Image => parts.push("[图片]".to_string()),
+                BlockType::Divider => parts.push("———".to_string()),
+            }
+        }
+        if parts.is_empty() {
+            return Err(AppError::Invalid("所选块没有可合并的内容".into()));
+        }
+
+        for block in &blocks {
+            self.blocks.delete(block.id).await?;
+        }
+
+        let new = NewBlock {
+            page_id,
+            kind: BlockType::Text,
+            content_text: Some(parts.join("\n")),
+            image_path: None,
+            sort_key,
+        };
+        let merged = self.blocks.insert(&new, now_ms()).await?;
+        self.pages.touch(page_id, now_ms()).await?;
+        Ok(merged)
+    }
+
     /// 记录素材溯源；由 compose 持有，bridge 只通过 compose API 调用。
     pub async fn record_block_source(&self, source: NewBlockSource) -> AppResult<()> {
         self.sources.insert(&source, now_ms()).await
+    }
+
+    /// 已被插入为块的素材 id（用于原料流显示"已用"标记）。
+    pub async fn used_item_ids(&self) -> AppResult<Vec<i64>> {
+        self.sources.used_item_ids().await
     }
 
     /// 把指定块移动到目标位置，其余块保持原排序键，仅移动块取相邻中点。
