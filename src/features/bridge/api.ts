@@ -8,6 +8,8 @@ export const bridgeApi = {
     cmd<Block[]>("bridge_insert_item_at", { itemId, pageId, index }),
   pasteClipboardAsBlock: (pageId: number) =>
     cmd<Block>("bridge_paste_clipboard_as_block", { pageId }),
+  cropBlockImage: (blockId: number, ratio: string) =>
+    cmd<Block>("bridge_crop_block_image", { blockId, ratio }),
   copyPageAsRichText: (pageId: number) =>
     cmd<void>("bridge_copy_page_as_rich_text", { pageId }),
   exportHtml: (pageId: number, outputPath: string) =>
