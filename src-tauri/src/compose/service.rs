@@ -113,14 +113,20 @@ impl ComposeService {
     }
 
     /// 更新图片块的图片路径（用于裁剪后替换图片）。
+    /// 允许图片块与带图片的图文块。
     pub async fn update_block_image(&self, id: i64, image_path: &str) -> AppResult<()> {
         let block = self
             .blocks
             .get(id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("块 #{id}")))?;
-        if block.kind != BlockType::Image {
-            return Err(AppError::Invalid("只有图片块可以替换图片".into()));
+        let has_image = block
+            .image_path
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        if !has_image {
+            return Err(AppError::Invalid("该块没有可替换的图片".into()));
         }
         if !self.blocks.update_image_path(id, image_path, now_ms()).await? {
             return Err(AppError::NotFound(format!("块 #{id}")));
@@ -142,9 +148,9 @@ impl ComposeService {
         Ok(())
     }
 
-    /// 把多个块合并成一个文本块。
-    /// 文本取原文，图片用「[图片]」占位，分隔线用横线占位；
-    /// 合并后统一放到所选第一个块的位置，其余块删除。
+    /// 把多个块合并成一个图文块。
+    /// 文本拼接保留；图片不再变成占位符，而是真实附到合并块上（首张），
+    /// 多余图片作为独立图片块紧随其后，避免丢失。分隔线忽略。
     pub async fn merge_blocks(&self, page_id: i64, ids: &[i64]) -> AppResult<Block> {
         self.get_page(page_id).await?;
         if ids.len() < 2 {
@@ -171,6 +177,7 @@ impl ComposeService {
 
         let sort_key = blocks[0].sort_key;
         let mut parts: Vec<String> = Vec::new();
+        let mut images: Vec<String> = Vec::new();
         for block in &blocks {
             match block.kind {
                 BlockType::Text => {
@@ -179,12 +186,19 @@ impl ComposeService {
                             parts.push(text.clone());
                         }
                     }
+                    if let Some(img) = &block.image_path {
+                        images.push(img.clone());
+                    }
                 }
-                BlockType::Image => parts.push("[图片]".to_string()),
-                BlockType::Divider => parts.push("———".to_string()),
+                BlockType::Image => {
+                    if let Some(img) = &block.image_path {
+                        images.push(img.clone());
+                    }
+                }
+                BlockType::Divider => {}
             }
         }
-        if parts.is_empty() {
+        if parts.is_empty() && images.is_empty() {
             return Err(AppError::Invalid("所选块没有可合并的内容".into()));
         }
 
@@ -192,14 +206,36 @@ impl ComposeService {
             self.blocks.delete(block.id).await?;
         }
 
+        // 主块：有文字则用文本块（可带首张图片），否则用图片块
+        let first_image = images.first().cloned();
+        let (kind, content_text) = if parts.is_empty() {
+            (BlockType::Image, None)
+        } else {
+            (BlockType::Text, Some(parts.join("\n")))
+        };
         let new = NewBlock {
             page_id,
-            kind: BlockType::Text,
-            content_text: Some(parts.join("\n")),
-            image_path: None,
+            kind,
+            content_text,
+            image_path: first_image,
             sort_key,
         };
         let merged = self.blocks.insert(&new, now_ms()).await?;
+
+        // 多余图片：作为独立图片块依次放在合并块之后
+        let mut next_key = sort_key;
+        for img in images.iter().skip(1) {
+            next_key += 0.5;
+            let extra = NewBlock {
+                page_id,
+                kind: BlockType::Image,
+                content_text: None,
+                image_path: Some(img.clone()),
+                sort_key: next_key,
+            };
+            self.blocks.insert(&extra, now_ms()).await?;
+        }
+
         self.pages.touch(page_id, now_ms()).await?;
         Ok(merged)
     }
