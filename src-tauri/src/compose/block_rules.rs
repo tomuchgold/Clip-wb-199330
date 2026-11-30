@@ -8,9 +8,7 @@ pub fn validate(kind: BlockType, text: Option<&str>, image_path: Option<&str>) -
             if text.map(|s| s.trim().is_empty()).unwrap_or(true) {
                 return Err(AppError::Invalid("文本块内容不能为空".into()));
             }
-            if image_path.is_some() {
-                return Err(AppError::Invalid("文本块不能携带图片路径".into()));
-            }
+            // 文本块允许附带一张图片（图文块），用于图文合并场景。
         }
         BlockType::Image => {
             if image_path.map(|s| s.trim().is_empty()).unwrap_or(true) {
