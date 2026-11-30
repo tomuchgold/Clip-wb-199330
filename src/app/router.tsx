@@ -10,6 +10,7 @@ import ComposerCanvas from "../features/compose/components/ComposerCanvas";
 import { useComposeStore } from "../features/compose/store";
 import type { LibraryItem } from "../features/library/types";
 import { platformApi } from "../features/platform/api";
+import { useBlockLayer } from "../features/compose/blockLayer";
 import RawStream from "../features/workspace/RawStream";
 import ThemePicker from "../features/workspace/ThemePicker";
 import { useLayoutStore, type EditorWidth } from "../features/workspace/layoutStore";
@@ -116,6 +117,7 @@ function Workspace() {
     addDivider,
     insertMedia,
   } = useComposeStore();
+  const clearLayerOrders = useBlockLayer((s) => s.clearOrders);
   const bindRaw = useRawStore((s) => s.bind);
   const togglePin = useRawStore((s) => s.togglePin);
   const {
@@ -551,7 +553,11 @@ function Workspace() {
 
         {/* 文字层 / 图层的相对位置：谁也不压谁 */}
         <button
-          onClick={() => setLayerOrder(layerOrder === "textFirst" ? "imageFirst" : "textFirst")}
+          onClick={() => {
+            // 全局开关：一次改所有图文块，并清掉各块自己的手动设置
+            setLayerOrder(layerOrder === "textFirst" ? "imageFirst" : "textFirst");
+            clearLayerOrders();
+          }}
           className="ml-auto shrink-0 rounded border border-[var(--line)] px-2 py-1 text-[11px] text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
           title="图文块里文字与图片的上下关系（图层概念，互不遮挡）"
         >
