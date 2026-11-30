@@ -29,11 +29,11 @@ pub fn set_state(running: bool, paused: bool) {
         ICON_RUNNING
     };
     let tooltip = if !running {
-        "clip199 · 捕获未开启"
+        "clip19933027994 · 捕获未开启"
     } else if paused {
-        "clip199 · 已暂停"
+        "clip19933027994 · 已暂停"
     } else {
-        "clip199 · 捕获中"
+        "clip19933027994 · 捕获中"
     };
 
     let icon = match Image::from_bytes(bytes) {
@@ -66,7 +66,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
     let toggle_capture =
         MenuItem::with_id(app, "toggle_capture", "暂停 / 恢复捕获", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "退出 clip199", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出 clip19933027994", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
@@ -86,7 +86,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
         .icon(icon)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("clip199")
+        .tooltip("clip19933027994")
         .on_menu_event(|app: &AppHandle, event| match event.id().as_ref() {
             "open_main" => {
                 if let Some(window) = app.get_webview_window("main") {
