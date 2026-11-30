@@ -236,6 +236,7 @@ export default function ComposerCanvas({
                     <div key={block.id}>
                       <BlockView
                         block={block}
+                        index={i + 1}
                         onNewBlock={handleNewBlock}
                         onMoveFocus={handleMoveFocus}
                         onFocusBlock={setFocusBlock}
