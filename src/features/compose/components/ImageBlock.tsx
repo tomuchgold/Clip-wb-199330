@@ -1,7 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { bridgeApi } from "../../bridge/api";
-import ImagePainter from "./ImagePainter";
+import ImageEditor from "./ImageEditor";
 
 const RATIOS = [
   { key: "original", label: "原图" },
@@ -51,9 +51,9 @@ export default function ImageBlock({
         <button
           onClick={() => setPainting(true)}
           className="rounded border border-[var(--line)] px-2 py-1 text-[11px] text-[var(--muted)] transition hover:border-[var(--accent)] hover:bg-[var(--hover)] hover:text-[var(--head)]"
-          title="在图上涂画、圈重点"
+          title="标注 / 框选 / 文字 / 旋转 / 裁剪（内存中编辑）"
         >
-          画笔
+          编辑图片
         </button>
         <span className="mr-1 ml-1 text-[11px] text-[var(--dim)]">裁剪</span>
         {RATIOS.map((r) => (
@@ -71,7 +71,7 @@ export default function ImageBlock({
       </div>
 
       {painting && (
-        <ImagePainter
+        <ImageEditor
           blockId={blockId}
           path={path}
           onClose={() => setPainting(false)}
