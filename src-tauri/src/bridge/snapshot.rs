@@ -1,4 +1,4 @@
-use super::export::html::HtmlExporter;
+use super::export::html::{render as render_html, HtmlExporter};
 use super::export::pdf::PdfExporter;
 use super::export::{ExportContext, Exporter};
 use crate::compose::service::ComposeService;
@@ -83,6 +83,82 @@ impl BridgeService {
         Ok(block)
     }
 
+    /// 粘贴即插入：直接读取系统剪贴板内容，作为块插入页面，不经过素材库。
+    /// 文字优先，其次图片。图片落到 blocks 资产目录。
+    pub async fn paste_clipboard_as_block(&self, page_id: i64) -> AppResult<Block> {
+        self.compose.get_page(page_id).await?;
+
+        // arboard 句柄不是 Send，限定在代码块内读取，避免跨 await。
+        let pasted = {
+            let mut clipboard = arboard::Clipboard::new()
+                .map_err(|e| AppError::Clipboard(e.to_string()))?;
+            if let Ok(text) = clipboard.get_text() {
+                if !text.trim().is_empty() {
+                    Some(text)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+
+        if let Some(text) = pasted {
+            return self
+                .compose
+                .create_block(page_id, BlockType::Text, Some(text), None)
+                .await;
+        }
+
+        // 文字为空则取图片
+        let image_png = {
+            let mut clipboard = arboard::Clipboard::new()
+                .map_err(|e| AppError::Clipboard(e.to_string()))?;
+            match clipboard.get_image() {
+                Ok(image) => {
+                    let raw = image.bytes.as_ref();
+                    let rgba = image::RgbaImage::from_raw(
+                        image.width as u32,
+                        image.height as u32,
+                        raw.to_vec(),
+                    )
+                    .ok_or_else(|| AppError::Clipboard("剪贴板图片尺寸无效".into()))?;
+                    let dynamic = image::DynamicImage::ImageRgba8(rgba);
+                    let mut png = Vec::new();
+                    dynamic.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+                    Some(png)
+                }
+                Err(_) => None,
+            }
+        };
+
+        if let Some(png) = image_png {
+            let relative = format!("assets/blocks/{}.png", Uuid::new_v4());
+            let target = self.app_data_dir.join(&relative);
+            if let Some(parent) = target.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+            tokio::fs::write(&target, &png).await?;
+            return self
+                .compose
+                .create_block(page_id, BlockType::Image, None, Some(relative))
+                .await;
+        }
+
+        Err(AppError::Clipboard("剪贴板为空或内容不受支持".into()))
+    }
+
+    /// 把素材插入页面指定位置（index 为插入前的下标），返回最终块列表。
+    pub async fn insert_item_at(
+        &self,
+        item_id: i64,
+        page_id: i64,
+        index: usize,
+    ) -> AppResult<Vec<Block>> {
+        let block = self.insert_item_as_block(item_id, page_id).await?;
+        self.compose.reorder_block(page_id, block.id, index).await
+    }
+
     async fn copy_block_image(&self, relative: &str) -> AppResult<String> {
         let source = self.app_data_dir.join(relative);
         let bytes = tokio::fs::read(&source).await?;
@@ -117,6 +193,35 @@ impl BridgeService {
         Ok(target.to_string_lossy().to_string())
     }
 
+    /// 把页面渲染成带格式的 HTML 写入系统剪贴板，可直接粘贴到微信 / Word。
+    pub async fn copy_page_as_rich_text(&self, page_id: i64) -> AppResult<()> {
+        let page = self.page(page_id).await?;
+        let blocks = self.list_blocks(page_id).await?;
+        let full_html = render_html(&page, &blocks, &self.ctx()).await?;
+
+        // 提取 body 内的片段作为 HTML 剪贴板内容，同时提供纯文本兜底
+        let fragment = extract_body(&full_html);
+        let plain = blocks
+            .iter()
+            .filter(|b| b.kind == BlockType::Text)
+            .filter_map(|b| b.content_text.as_deref())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+
+        let mut clipboard =
+            arboard::Clipboard::new().map_err(|e| AppError::Clipboard(e.to_string()))?;
+        if !fragment.is_empty() {
+            clipboard
+                .set_html(&fragment, Some(&plain))
+                .map_err(|e| AppError::Clipboard(e.to_string()))?;
+        } else {
+            clipboard
+                .set_text(plain)
+                .map_err(|e| AppError::Clipboard(e.to_string()))?;
+        }
+        Ok(())
+    }
+
     pub async fn copy_page_to_clipboard(&self, page_id: i64) -> AppResult<()> {
         let blocks = self.list_blocks(page_id).await?;
         let text = blocks
@@ -131,5 +236,16 @@ impl BridgeService {
             .set_text(text)
             .map_err(|e| AppError::Clipboard(e.to_string()))?;
         Ok(())
+    }
+}
+
+/// 从完整 HTML 文档中提取 body 内的片段，作为剪贴板的 HTML 内容。
+fn extract_body(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let start = lower.find("<body").and_then(|i| lower[i..].find('>').map(|j| i + j + 1));
+    let end = lower.find("</body>");
+    match (start, end) {
+        (Some(s), Some(e)) if s <= e => html[s..e].trim().to_string(),
+        _ => html.trim().to_string(),
     }
 }
