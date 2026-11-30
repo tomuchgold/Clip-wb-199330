@@ -7,7 +7,7 @@ import EmptyState from "../../../shared/ui/EmptyState";
 import { bridgeApi } from "../../bridge/api";
 import { useDndSensors } from "../dnd/sensors";
 import { verticalListSortingStrategy } from "../dnd/sortable";
-import { useComposeStore } from "../store";
+import { TEMPLATES, useComposeStore, type TemplateKey } from "../store";
 import BlockView from "./BlockView";
 
 export default function ComposerCanvas({
@@ -23,6 +23,7 @@ export default function ComposerCanvas({
     blocks,
     loadPages,
     addDivider,
+    insertTemplate,
     addTextAfter,
     mergeBlocks,
     reorder,
@@ -30,6 +31,7 @@ export default function ComposerCanvas({
   } = useComposeStore();
   const sensors = useDndSensors();
   const [checked, setChecked] = useState<number[]>([]);
+  const [showTemplates, setShowTemplates] = useState(false);
 
   useEffect(() => {
     // 单窗口模式下由 Workspace 统一加载页面与订阅事件，避免重复刷新
@@ -174,7 +176,34 @@ export default function ComposerCanvas({
                 取消勾选
               </button>
             )}
-            <Button onClick={() => void addDivider()}>插入分隔线</Button>
+            <div className="relative">
+              <Button onClick={() => setShowTemplates((v) => !v)}>＋ 模板</Button>
+              {showTemplates && (
+                <div className="absolute right-0 top-full z-20 mt-1 w-28 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
+                  {(Object.keys(TEMPLATES) as TemplateKey[]).map((key) => (
+                    <button
+                      key={key}
+                      className="block w-full px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-sky-50"
+                      onClick={() => {
+                        setShowTemplates(false);
+                        void insertTemplate(key).then((id) => {
+                          if (id) {
+                            setTimeout(() => {
+                              document
+                                .querySelector<HTMLTextAreaElement>(`textarea[data-block-id="${id}"]`)
+                                ?.focus();
+                            }, 60);
+                          }
+                        });
+                      }}
+                    >
+                      {TEMPLATES[key].label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <Button onClick={() => void addDivider()}>分隔线</Button>
           </div>
         </div>
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
