@@ -6,6 +6,16 @@ body { margin: 0; padding: 48px; background: #f8fafc; color: #0f172a;
 h1 { font-size: 32px; margin: 0 0 32px; padding-bottom: 16px; border-bottom: 2px solid #e2e8f0; }
 .block { margin: 0 0 24px; }
 .text { font-size: 16px; line-height: 1.8; white-space: pre-wrap; }
+.text h2 { font-size: 24px; margin: 20px 0 8px; line-height: 1.4; }
+.text h3 { font-size: 19px; margin: 16px 0 8px; line-height: 1.4; }
+.text ul, .text ol { margin: 8px 0; padding-left: 28px; }
+.text li { margin: 4px 0; }
+.text blockquote { margin: 12px 0; padding: 8px 16px; border-left: 4px solid #cbd5e1;
+  color: #475569; background: #f8fafc; border-radius: 0 6px 6px 0; }
+.text pre { margin: 12px 0; padding: 14px 18px; background: #0f172a; color: #e2e8f0;
+  border-radius: 8px; overflow-x: auto; white-space: pre-wrap; font-size: 14px; }
+.text code { font-family: "SFMono-Regular", Consolas, monospace; }
+.text strong { font-weight: 700; }
 .image { margin: 0; }
 .image img { max-width: 100%; height: auto; border-radius: 8px; }
 .divider { border: 0; border-top: 1px solid #cbd5e1; margin: 40px 0; }
