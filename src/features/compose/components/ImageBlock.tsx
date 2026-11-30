@@ -22,7 +22,7 @@ export default function ImageBlock({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!path) return <div className="text-sm text-slate-400">图片资源缺失</div>;
+  if (!path) return <div className="text-sm text-[var(--dim)]">图片资源缺失</div>;
 
   const crop = async (ratio: string) => {
     if (busy) return;
@@ -43,22 +43,22 @@ export default function ImageBlock({
       <img
         src={convertFileSrc(path)}
         alt="页面图片"
-        className="max-h-[520px] w-full rounded-md border border-slate-200 object-contain"
+        className="max-h-[520px] w-full rounded-md border border-[var(--line)] bg-[var(--panel2)] object-contain"
       />
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[11px] text-slate-400">裁剪</span>
+        <span className="mr-1 text-[11px] text-[var(--dim)]">裁剪</span>
         {RATIOS.map((r) => (
           <button
             key={r.key}
             disabled={busy}
             onClick={() => void crop(r.key)}
-            className="rounded border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:border-sky-300 hover:bg-sky-50 disabled:opacity-50"
+            className="rounded border border-[var(--line)] px-2 py-1 text-[11px] text-[var(--muted)] transition hover:border-[var(--accent)] hover:bg-[var(--hover)] hover:text-[var(--head)] disabled:opacity-50"
           >
             {r.label}
           </button>
         ))}
-        {busy && <span className="text-[11px] text-sky-500">处理中…</span>}
-        {error && <span className="text-[11px] text-red-500">{error}</span>}
+        {busy && <span className="text-[11px] text-[var(--accent)]">处理中…</span>}
+        {error && <span className="text-[11px] text-[var(--danger)]">{error}</span>}
       </div>
     </div>
   );
