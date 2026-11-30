@@ -1,6 +1,10 @@
 import { create } from "zustand";
+import { settingsApi } from "../settings/api";
 import { composeApi } from "./api";
 import type { Block, Page } from "./types";
+
+const LAST_PAGE_KEY = "ui.lastPageId";
+let restoredOnce = false;
 
 type ComposeStore = {
   pages: Page[];
@@ -14,6 +18,8 @@ type ComposeStore = {
   deletePage: (id: number) => Promise<void>;
   refreshBlocks: (pageId: number) => Promise<void>;
   addDivider: () => Promise<void>;
+  addTextAfter: (id: number) => Promise<number | null>;
+  mergeBlocks: (ids: number[]) => Promise<void>;
   updateText: (id: number, text: string) => Promise<void>;
   deleteBlock: (id: number) => Promise<void>;
   reorder: (activeId: number, overId: number) => Promise<void>;
@@ -28,8 +34,20 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
     try {
       const pages = await composeApi.listPages();
       set({ pages });
-      const current = get().currentPageId;
+
+      // 首次加载：尝试恢复上次编辑的页面
+      let current = get().currentPageId;
+      if (!current && !restoredOnce) {
+        restoredOnce = true;
+        const saved = await settingsApi.get(LAST_PAGE_KEY).catch(() => null);
+        const savedId = saved ? Number(saved) : NaN;
+        if (Number.isFinite(savedId) && pages.some((p) => p.id === savedId)) {
+          current = savedId;
+        }
+      }
+
       if (current && pages.some((p) => p.id === current)) {
+        set({ currentPageId: current });
         await get().refreshBlocks(current);
       } else if (pages[0]) {
         await get().selectPage(pages[0].id);
@@ -42,6 +60,7 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
   },
   selectPage: async (id) => {
     set({ currentPageId: id });
+    void settingsApi.set(LAST_PAGE_KEY, String(id)).catch(() => undefined);
     await get().refreshBlocks(id);
   },
   createPage: async (title) => {
@@ -76,6 +95,37 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
     if (!pageId) return;
     try {
       await composeApi.createBlock(pageId, "divider");
+      await get().refreshBlocks(pageId);
+    } catch (error) {
+      console.error(error);
+    }
+  },
+  addTextAfter: async (id) => {
+    const pageId = get().currentPageId;
+    if (!pageId) return null;
+    const blocks = get().blocks;
+    const index = blocks.findIndex((b) => b.id === id);
+    if (index < 0) return null;
+    try {
+      // 后端要求文本非空，用单个空格占位
+      const created = await composeApi.createBlock(pageId, "text", " ", null);
+      // createBlock 插到末尾，移动到目标块之后（底层命令接收目标 index）
+      const targetIndex = index + 1;
+      if (targetIndex < blocks.length + 1) {
+        await composeApi.reorder(pageId, created.id, targetIndex);
+      }
+      await get().refreshBlocks(pageId);
+      return created.id;
+    } catch (error) {
+      console.error(error);
+      return null;
+    }
+  },
+  mergeBlocks: async (ids) => {
+    const pageId = get().currentPageId;
+    if (!pageId || ids.length < 2) return;
+    try {
+      await composeApi.mergeBlocks(pageId, ids);
       await get().refreshBlocks(pageId);
     } catch (error) {
       console.error(error);
