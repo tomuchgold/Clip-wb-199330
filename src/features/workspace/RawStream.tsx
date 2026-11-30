@@ -50,52 +50,52 @@ export default function RawStream({
 
   return (
     <aside
-      className="flex shrink-0 flex-col border-r border-slate-200 bg-slate-50"
+      className="flex shrink-0 flex-col border-r border-[var(--line)] bg-[var(--panel)]"
       style={{ width }}
     >
       <div
-        className={`flex items-center justify-between border-b border-slate-200 ${
+        className={`flex items-center justify-between border-b border-[var(--line)] ${
           compact ? "px-3 py-2" : "px-4 py-3"
         }`}
       >
         <div>
-          <h2 className="text-sm font-semibold text-slate-800">原料</h2>
+          <h2 className="text-sm font-semibold text-[var(--head)]">原料</h2>
           {!compact && (
-            <p className="mt-0.5 text-[11px] text-slate-400">点击插入 · 可拖到右侧</p>
+            <p className="mt-0.5 text-[11px] text-[var(--dim)]">点击插入 · 可拖到右侧</p>
           )}
         </div>
         <span
           title={capture.running ? (capture.paused ? "已暂停" : "捕获中") : "未开启"}
           className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-            capture.running && !capture.paused ? "bg-emerald-500" : "bg-slate-300"
+            capture.running && !capture.paused ? "bg-[var(--green)]" : "bg-[var(--dim)]"
           }`}
         />
       </div>
 
       {/* 搜索框 */}
-      <div className="border-b border-slate-200 px-3 py-2">
+      <div className="border-b border-[var(--line)] px-3 py-2">
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="搜索原料文字…"
-          className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-sky-300"
+          className="w-full rounded-md border border-[var(--line)] bg-[var(--input)] px-2.5 py-1.5 text-xs text-[var(--text)] outline-none transition placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--ring)]"
         />
       </div>
 
       {/* 多选工具栏 */}
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
-        <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-500">
+      <div className="flex items-center gap-2 border-b border-[var(--line)] bg-[var(--panel2)] px-3 py-1.5">
+        <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--muted)]">
           <input
             type="checkbox"
             checked={allSelected}
             onChange={(e) => selectAll(e.target.checked)}
-            className="h-3.5 w-3.5 accent-sky-600"
+            className="h-3.5 w-3.5"
           />
           全选
         </label>
-        <span className="text-[11px] text-slate-300">·</span>
+        <span className="text-[11px] text-[var(--dim)]">·</span>
         <button
-          className="text-[11px] text-slate-500 hover:text-slate-800 disabled:opacity-40"
+          className="text-[11px] text-[var(--muted)] transition hover:text-[var(--head)] disabled:opacity-40"
           onClick={() => clearSelection()}
           disabled={selected.length === 0}
         >
@@ -103,7 +103,7 @@ export default function RawStream({
         </button>
         {selected.length > 0 && (
           <button
-            className="ml-auto rounded bg-red-50 px-2 py-1 text-[11px] font-medium text-red-600 hover:bg-red-100"
+            className="ml-auto rounded bg-[var(--danger-bg)] px-2 py-1 text-[11px] font-medium text-[var(--danger)] transition hover:opacity-80"
             onClick={() => void removeSelected()}
           >
             删除选中 ({selected.length})
@@ -113,9 +113,9 @@ export default function RawStream({
 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {!loaded ? (
-          <p className="px-1 py-4 text-center text-xs text-slate-400">加载中…</p>
+          <p className="px-1 py-4 text-center text-xs text-[var(--dim)]">加载中…</p>
         ) : shown.length === 0 ? (
-          <div className="px-1 py-10 text-center text-xs leading-5 text-slate-400">
+          <div className="px-1 py-10 text-center text-xs leading-5 text-[var(--dim)]">
             {query ? "没有匹配的原料" : "复制任意文字或图片，会自动出现在这里"}
           </div>
         ) : (
@@ -130,10 +130,10 @@ export default function RawStream({
                   e.dataTransfer.setData("application/x-clip199-item", String(item.id));
                   e.dataTransfer.effectAllowed = "copy";
                 }}
-                className={`group relative flex cursor-pointer items-center gap-2.5 rounded-lg border bg-white p-2 shadow-sm transition ${
+                className={`group relative flex cursor-pointer items-center gap-2.5 rounded-lg border p-2 transition ${
                   isSelected
-                    ? "border-sky-400 ring-1 ring-sky-200"
-                    : "border-slate-200 hover:border-sky-300 hover:shadow"
+                    ? "border-[var(--accent)] bg-[var(--active)]"
+                    : "border-[var(--line)] bg-[var(--panel)] hover:border-[var(--hover-line)] hover:bg-[var(--hover)]"
                 }`}
                 onClick={() => onPick(item)}
                 title="点击插入 · 拖到右侧指定位置"
@@ -143,18 +143,18 @@ export default function RawStream({
                   checked={isSelected}
                   onChange={() => toggleSelect(item.id)}
                   onClick={(e) => e.stopPropagation()}
-                  className="h-3.5 w-3.5 shrink-0 accent-sky-600"
+                  className="h-3.5 w-3.5 shrink-0"
                   title="勾选以批量删除"
                 />
                 {isImage ? (
                   <img
                     src={convertFileSrc(item.imagePath!)}
                     alt="剪贴板图片"
-                    className={`${compact ? "h-8 w-8" : "h-12 w-12"} shrink-0 rounded bg-slate-100 object-cover`}
+                    className={`${compact ? "h-8 w-8" : "h-12 w-12"} shrink-0 rounded border border-[var(--line-soft)] bg-[var(--panel2)] object-cover`}
                   />
                 ) : (
                   <div
-                    className={`flex ${compact ? "h-8 w-8 text-sm" : "h-12 w-12 text-lg"} shrink-0 items-center justify-center rounded bg-slate-100 text-slate-400`}
+                    className={`flex ${compact ? "h-8 w-8 text-sm" : "h-12 w-12 text-lg"} shrink-0 items-center justify-center rounded bg-[var(--panel2)] text-[var(--dim)]`}
                   >
                     T
                   </div>
@@ -164,7 +164,7 @@ export default function RawStream({
                     {item.isPinned && <span title="已置顶">📌</span>}
                     {usedIds?.has(item.id) && (
                       <span
-                        className="rounded bg-emerald-50 px-1 text-[9px] text-emerald-600"
+                        className="rounded bg-[var(--green-bg)] px-1 text-[9px] text-[var(--green)]"
                         title="已插入过文档"
                       >
                         已用
@@ -172,16 +172,20 @@ export default function RawStream({
                     )}
                   </div>
                   {isImage ? (
-                    <p className="text-[11px] font-medium text-slate-600">图片</p>
+                    <p className="text-[11px] font-medium text-[var(--soft)]">图片</p>
                   ) : (
-                    <p className="line-clamp-2 whitespace-pre-wrap break-words text-xs leading-5 text-slate-700">
+                    <p className="line-clamp-2 whitespace-pre-wrap break-words text-xs leading-5 text-[var(--text)]">
                       {item.contentText || item.contentHtml || "（空内容）"}
                     </p>
                   )}
                 </div>
                 {onTogglePin && (
                   <button
-                    className="hidden shrink-0 text-[11px] text-slate-400 hover:text-amber-500 group-hover:block"
+                    className={`hidden shrink-0 text-[11px] transition group-hover:block ${
+                      item.isPinned
+                        ? "text-[var(--gold)]"
+                        : "text-[var(--dim)] hover:text-[var(--gold)]"
+                    }`}
                     onClick={(e) => {
                       e.stopPropagation();
                       onTogglePin(item);
@@ -197,7 +201,7 @@ export default function RawStream({
         )}
       </div>
 
-      <div className="border-t border-slate-200 px-4 py-2 text-[11px] text-slate-400">
+      <div className="border-t border-[var(--line)] px-4 py-2 text-[11px] text-[var(--dim)]">
         共 {shown.length} 条{selected.length > 0 ? ` · 已选 ${selected.length}` : ""} · 勾选可批量删除
       </div>
     </aside>
