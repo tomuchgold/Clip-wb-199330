@@ -1,6 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { bridgeApi } from "../../bridge/api";
+import ImagePainter from "./ImagePainter";
 
 const RATIOS = [
   { key: "original", label: "原图" },
@@ -21,6 +22,7 @@ export default function ImageBlock({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [painting, setPainting] = useState(false);
 
   if (!path) return <div className="text-sm text-[var(--dim)]">图片资源缺失</div>;
 
@@ -46,7 +48,14 @@ export default function ImageBlock({
         className="max-h-[520px] w-full rounded-md border border-[var(--line)] bg-[var(--panel2)] object-contain"
       />
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[11px] text-[var(--dim)]">裁剪</span>
+        <button
+          onClick={() => setPainting(true)}
+          className="rounded border border-[var(--line)] px-2 py-1 text-[11px] text-[var(--muted)] transition hover:border-[var(--accent)] hover:bg-[var(--hover)] hover:text-[var(--head)]"
+          title="在图上涂画、圈重点"
+        >
+          画笔
+        </button>
+        <span className="mr-1 ml-1 text-[11px] text-[var(--dim)]">裁剪</span>
         {RATIOS.map((r) => (
           <button
             key={r.key}
@@ -60,6 +69,15 @@ export default function ImageBlock({
         {busy && <span className="text-[11px] text-[var(--accent)]">处理中…</span>}
         {error && <span className="text-[11px] text-[var(--danger)]">{error}</span>}
       </div>
+
+      {painting && (
+        <ImagePainter
+          blockId={blockId}
+          path={path}
+          onClose={() => setPainting(false)}
+          onSaved={() => onCropped?.()}
+        />
+      )}
     </div>
   );
 }
