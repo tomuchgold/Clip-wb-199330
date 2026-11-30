@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "clip199",
-  "version": "0.3.4",
+  "productName": "clip19933027994",
+  "version": "0.3.5",
   "identifier": "com.clipcraft.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "clip199",
+        "title": "clip19933027994",
         "width": 1120,
         "height": 760,
         "minWidth": 760,
@@ -26,7 +26,7 @@
     "trayIcon": {
       "iconPath": "icons/tray.png",
       "iconAsTemplate": true,
-      "tooltip": "clip199",
+      "tooltip": "clip19933027994",
       "menuOnLeftClick": false
     },
     "security": {
