@@ -25,16 +25,16 @@ export default function SettingsPanel() {
   }, [refresh]);
 
   return (
-    <div className="flex flex-wrap items-center gap-4 rounded-lg bg-white px-4 py-3 text-sm shadow-sm">
-      <span className="mr-auto font-semibold text-slate-800">
+    <div className="flex flex-wrap items-center gap-4 rounded-lg bg-[var(--panel)] px-4 py-3 text-sm shadow-sm">
+      <span className="mr-auto font-semibold text-[var(--head)]">
         {appInfo.productName}
         {appInfo.version && (
-          <span className="ml-1.5 text-xs font-normal text-slate-400">
+          <span className="ml-1.5 text-xs font-normal text-[var(--dim)]">
             v{appInfo.version}
           </span>
         )}
       </span>
-      <label className="flex items-center gap-2 text-slate-600">
+      <label className="flex items-center gap-2 text-[var(--muted)]">
         <input
           type="checkbox"
           checked={autostart}
@@ -42,12 +42,12 @@ export default function SettingsPanel() {
         />
         开机自启
       </label>
-      <label className="flex items-center gap-2 text-slate-600">
+      <label className="flex items-center gap-2 text-[var(--muted)]">
         去重时间窗
         <input
           value={windowMs}
           onChange={(e) => setWindowMs(e.target.value)}
-          className="w-20 rounded border border-slate-200 px-2 py-1"
+          className="w-20 rounded border border-[var(--line)] px-2 py-1"
         />
         ms
       </label>
