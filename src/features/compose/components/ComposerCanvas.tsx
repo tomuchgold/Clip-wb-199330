@@ -59,7 +59,7 @@ export default function ComposerCanvas({
 
   if (!currentPageId) {
     return (
-      <main className="flex-1 bg-slate-50 p-10">
+      <main className="flex-1 bg-[var(--bg)] p-10">
         <EmptyState
           text={embedded ? "点击左侧原料，或新建页面开始创作" : "还没有页面，请在左侧创建一个"}
         />
@@ -134,7 +134,7 @@ export default function ComposerCanvas({
 
   const dropZone = (index: number) => (
     <div
-      className="h-1.5 rounded transition hover:bg-sky-200"
+      className="h-1.5 rounded transition hover:bg-[var(--accent-soft)]"
       onDragOver={(e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
@@ -154,25 +154,25 @@ export default function ComposerCanvas({
 
   return (
     <main
-      className={`flex-1 overflow-y-auto bg-slate-50 ${compact ? "px-3 py-3" : "px-6 py-6"}`}
+      className={`flex-1 overflow-y-auto bg-[var(--bg)] ${compact ? "px-3 py-3" : "px-6 py-6"}`}
       onPaste={handleCanvasPaste}
       tabIndex={-1}
     >
       <div
-        className={`mx-auto rounded-xl bg-white shadow-sm ${widthClass} ${
+        className={`mx-auto rounded-xl border border-[var(--line)] page-surface bg-[var(--panel)] shadow-sm ${widthClass} ${
           compact ? "p-6" : "p-8 md:p-10"
         }`}
       >
         <div
-          className={`flex items-center justify-between border-b border-slate-200 ${
+          className={`flex items-center justify-between border-b border-[var(--line)] ${
             compact ? "mb-4 pb-2" : "mb-6 pb-4"
           }`}
         >
-          <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
+          <h1 className="text-2xl font-semibold text-[var(--head)]">{title}</h1>
           <div className="flex items-center gap-2">
             {checked.length >= 2 && (
               <button
-                className="rounded bg-sky-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-700"
+                className="rounded bg-[var(--accent)] px-2.5 py-1.5 text-xs font-medium text-[var(--on-accent)] transition hover:bg-[var(--accent-hover)]"
                 onClick={handleMerge}
               >
                 合并选中 ({checked.length})
@@ -180,7 +180,7 @@ export default function ComposerCanvas({
             )}
             {checked.length > 0 && (
               <button
-                className="rounded px-2 py-1.5 text-xs text-slate-500 hover:bg-slate-100"
+                className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)]"
                 onClick={() => setChecked([])}
               >
                 取消勾选
@@ -189,11 +189,11 @@ export default function ComposerCanvas({
             <div className="relative">
               <Button onClick={() => setShowTemplates((v) => !v)}>＋ 模板</Button>
               {showTemplates && (
-                <div className="absolute right-0 top-full z-20 mt-1 w-28 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
+                <div className="absolute right-0 top-full z-20 mt-1 w-28 rounded-md border border-[var(--line)] bg-[var(--panel)] py-1 shadow-lg">
                   {(Object.keys(TEMPLATES) as TemplateKey[]).map((key) => (
                     <button
                       key={key}
-                      className="block w-full px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-sky-50"
+                      className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
                       onClick={() => {
                         setShowTemplates(false);
                         void insertTemplate(key).then((id) => {
