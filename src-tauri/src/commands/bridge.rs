@@ -89,3 +89,24 @@ pub async fn bridge_copy_page_to_clipboard(
         .copy_page_to_clipboard(page_id)
         .await
 }
+
+#[tauri::command]
+pub async fn bridge_insert_media(
+    page_id: i64,
+    source_path: String,
+    state: State<'_, AppState>,
+) -> AppResult<Block> {
+    BridgeService::new(state.pool.clone(), state.app_data_dir.clone())
+        .insert_media(page_id, &source_path)
+        .await
+}
+
+#[tauri::command]
+pub async fn bridge_import_html(
+    source_path: String,
+    state: State<'_, AppState>,
+) -> AppResult<crate::compose::types::Page> {
+    BridgeService::new(state.pool.clone(), state.app_data_dir.clone())
+        .import_html(&source_path)
+        .await
+}
