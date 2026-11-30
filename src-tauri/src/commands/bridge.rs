@@ -38,6 +38,17 @@ pub async fn bridge_insert_item_at(
 }
 
 #[tauri::command]
+pub async fn bridge_crop_block_image(
+    block_id: i64,
+    ratio: String,
+    state: State<'_, AppState>,
+) -> AppResult<Block> {
+    BridgeService::new(state.pool.clone(), state.app_data_dir.clone())
+        .crop_block_image(block_id, &ratio)
+        .await
+}
+
+#[tauri::command]
 pub async fn bridge_export_html(
     page_id: i64,
     output_path: String,
