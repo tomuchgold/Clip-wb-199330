@@ -1,13 +1,14 @@
 import { create } from "zustand";
 
 /**
- * 布局偏好：左侧宽度、紧凑模式、编辑区宽度。
+ * 布局偏好：左侧宽度、紧凑模式、编辑区宽度、顶栏显示名。
  * 持久化到 localStorage（纯前端偏好，不占用业务数据库）。
  */
 const KEY = "clip199.layout";
 const DEFAULT_WIDTH = 256;
 const MIN_WIDTH = 160;
 const MAX_WIDTH = 720;
+const DEFAULT_NAME = "clip19933027884";
 
 /** 编辑区宽度档位：narrow 适中阅读宽度 / wide 宽 / full 铺满窗口 */
 export type EditorWidth = "narrow" | "wide" | "full";
@@ -16,16 +17,26 @@ type LayoutStore = {
   sidebarWidth: number;
   compact: boolean;
   editorWidth: EditorWidth;
+  /** 顶栏显示名，用户可自己改（比如改成"老王的工作台"） */
+  appName: string;
   setSidebarWidth: (width: number) => void;
   setCompact: (compact: boolean) => void;
   setEditorWidth: (w: EditorWidth) => void;
+  setAppName: (name: string) => void;
 };
 
 function clampWidth(w: number): number {
   return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(w)));
 }
 
-function load(): { sidebarWidth: number; compact: boolean; editorWidth: EditorWidth } {
+type Persisted = {
+  sidebarWidth: number;
+  compact: boolean;
+  editorWidth: EditorWidth;
+  appName: string;
+};
+
+function load(): Persisted {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
@@ -38,16 +49,17 @@ function load(): { sidebarWidth: number; compact: boolean; editorWidth: EditorWi
         sidebarWidth: clampWidth(Number(parsed.sidebarWidth) || DEFAULT_WIDTH),
         compact: Boolean(parsed.compact),
         editorWidth: ew,
+        appName: typeof parsed.appName === "string" && parsed.appName.trim() ? parsed.appName : DEFAULT_NAME,
       };
     }
   } catch {
     // 忽略损坏数据
   }
   // 默认铺满，避免"编辑区太窄"
-  return { sidebarWidth: DEFAULT_WIDTH, compact: false, editorWidth: "full" };
+  return { sidebarWidth: DEFAULT_WIDTH, compact: false, editorWidth: "full", appName: DEFAULT_NAME };
 }
 
-function persist(state: { sidebarWidth: number; compact: boolean; editorWidth: EditorWidth }) {
+function persist(state: Persisted) {
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
@@ -55,19 +67,34 @@ function persist(state: { sidebarWidth: number; compact: boolean; editorWidth: E
   }
 }
 
+function snapshot(s: LayoutStore): Persisted {
+  return {
+    sidebarWidth: s.sidebarWidth,
+    compact: s.compact,
+    editorWidth: s.editorWidth,
+    appName: s.appName,
+  };
+}
+
 export const useLayoutStore = create<LayoutStore>((set, get) => ({
   ...load(),
   setSidebarWidth: (width) => {
-    const value = clampWidth(width);
-    set({ sidebarWidth: value });
-    persist({ sidebarWidth: value, compact: get().compact, editorWidth: get().editorWidth });
+    set({ sidebarWidth: clampWidth(width) });
+    persist(snapshot(get()));
   },
   setCompact: (compact) => {
     set({ compact });
-    persist({ sidebarWidth: get().sidebarWidth, compact, editorWidth: get().editorWidth });
+    persist(snapshot(get()));
   },
   setEditorWidth: (editorWidth) => {
     set({ editorWidth });
-    persist({ sidebarWidth: get().sidebarWidth, compact: get().compact, editorWidth });
+    persist(snapshot(get()));
+  },
+  setAppName: (name) => {
+    const trimmed = name.trim().slice(0, 32);
+    set({ appName: trimmed || DEFAULT_NAME });
+    persist(snapshot(get()));
   },
 }));
+
+export { DEFAULT_NAME };
