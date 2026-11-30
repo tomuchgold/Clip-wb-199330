@@ -7,7 +7,21 @@ import DividerBlock from "./DividerBlock";
 import ImageBlock from "./ImageBlock";
 import TextBlock from "./TextBlock";
 
-export default function BlockView({ block }: { block: Block }) {
+export default function BlockView({
+  block,
+  checked,
+  onToggleCheck,
+  onNewBlock,
+  onMoveFocus,
+  onPaste,
+}: {
+  block: Block;
+  checked: boolean;
+  onToggleCheck: (id: number) => void;
+  onNewBlock?: (id: number) => void;
+  onMoveFocus?: (id: number, dir: -1 | 1) => void;
+  onPaste?: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+}) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: block.id,
   });
@@ -19,19 +33,31 @@ export default function BlockView({ block }: { block: Block }) {
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group relative rounded-lg border border-transparent px-3 py-2 hover:border-slate-200 hover:bg-white",
+        "group relative rounded-lg border px-3 py-2",
+        checked
+          ? "border-sky-300 bg-sky-50/40"
+          : "border-transparent hover:border-slate-200 hover:bg-white",
         isDragging && "z-10 border-sky-300 bg-white shadow-lg",
       )}
     >
-      <div className="mb-1 flex items-center justify-between opacity-40 group-hover:opacity-100">
-        <button
-          className="cursor-grab text-sm text-slate-500"
-          {...attributes}
-          {...listeners}
-          aria-label="拖拽排序"
-        >
-          ⋮⋮ {block.type}
-        </button>
+      <div className="mb-1 flex items-center justify-between gap-2 opacity-40 group-hover:opacity-100">
+        <div className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={() => onToggleCheck(block.id)}
+            className="h-3.5 w-3.5 accent-sky-600"
+            title="勾选以合并"
+          />
+          <button
+            className="cursor-grab text-sm text-slate-500"
+            {...attributes}
+            {...listeners}
+            aria-label="拖拽排序"
+          >
+            ⋮⋮ {block.type}
+          </button>
+        </div>
         <button
           className="text-sm text-red-500"
           onClick={() => void deleteBlock(block.id)}
@@ -42,8 +68,13 @@ export default function BlockView({ block }: { block: Block }) {
       </div>
       {block.type === "text" && (
         <TextBlock
+          blockId={block.id}
           text={block.contentText}
           onCommit={(value) => void updateText(block.id, value)}
+          onNewBlock={() => onNewBlock?.(block.id)}
+          onMoveFocus={(dir) => onMoveFocus?.(block.id, dir)}
+          onDeleteEmpty={() => void deleteBlock(block.id)}
+          onPaste={onPaste}
         />
       )}
       {block.type === "image" && <ImageBlock path={block.imagePath} />}
