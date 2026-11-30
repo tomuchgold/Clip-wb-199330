@@ -68,6 +68,10 @@ impl ComposeService {
         self.blocks.list_by_page(page_id).await
     }
 
+    pub async fn get_block(&self, id: i64) -> AppResult<Option<Block>> {
+        self.blocks.get(id).await
+    }
+
     pub async fn create_block(
         &self,
         page_id: i64,
@@ -102,6 +106,23 @@ impl ComposeService {
             return Err(AppError::Invalid("只有文本块可以编辑文字".into()));
         }
         if !self.blocks.update_text(id, text, now_ms()).await? {
+            return Err(AppError::NotFound(format!("块 #{id}")));
+        }
+        self.pages.touch(block.page_id, now_ms()).await?;
+        Ok(())
+    }
+
+    /// 更新图片块的图片路径（用于裁剪后替换图片）。
+    pub async fn update_block_image(&self, id: i64, image_path: &str) -> AppResult<()> {
+        let block = self
+            .blocks
+            .get(id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("块 #{id}")))?;
+        if block.kind != BlockType::Image {
+            return Err(AppError::Invalid("只有图片块可以替换图片".into()));
+        }
+        if !self.blocks.update_image_path(id, image_path, now_ms()).await? {
             return Err(AppError::NotFound(format!("块 #{id}")));
         }
         self.pages.touch(block.page_id, now_ms()).await?;
