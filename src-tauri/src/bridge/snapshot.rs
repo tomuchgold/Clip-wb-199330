@@ -3,6 +3,7 @@ use super::export::pdf::PdfExporter;
 use super::export::{ExportContext, Exporter};
 use crate::compose::service::ComposeService;
 use crate::compose::types::{Block, BlockType, Page};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use crate::db::block_source_repo::NewBlockSource;
 use crate::error::{AppError, AppResult};
 use crate::library::service::LibraryService;
@@ -244,7 +245,6 @@ impl BridgeService {
 
     /// 把 data URI 里的 base64 落成 app data 下的资源文件，返回相对路径。
     async fn save_base64_asset(&self, ext: &str, b64: &str) -> AppResult<String> {
-        use base64::{engine::general_purpose::STANDARD, Engine};
         let bytes = STANDARD
             .decode(b64.trim())
             .map_err(|e| AppError::Invalid(format!("图片数据解析失败：{e}")))?;
@@ -318,6 +318,42 @@ impl BridgeService {
         }
         let mut png = Vec::new();
         dynamic.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+        tokio::fs::write(&target, &png).await?;
+
+        self.compose
+            .update_block_image(block_id, &relative.replace('\\', "/"))
+            .await?;
+
+        let mut updated = self
+            .compose
+            .get_block(block_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("块 #{block_id}")))?;
+        updated.image_path = crate::db::absolute_asset(&self.app_data_dir, updated.image_path.as_deref());
+        Ok(updated)
+    }
+
+    /// 保存前端画笔画布导出的 PNG（data URL），替换块上的图片。
+    pub async fn save_block_image_data(&self, block_id: i64, data_url: &str) -> AppResult<Block> {
+        let payload = data_url
+            .split_once(',')
+            .map(|(_, b)| b)
+            .ok_or_else(|| AppError::Invalid("图片数据格式不正确".into()))?;
+        let bytes = STANDARD
+            .decode(payload.trim())
+            .map_err(|e| AppError::Invalid(format!("图片数据解码失败: {e}")))?;
+
+        // 统一重编码为 PNG，顺便把坏数据挡在外面
+        let img = image::load_from_memory(&bytes)
+            .map_err(|e| AppError::Invalid(format!("图片内容无法识别: {e}")))?;
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+
+        let relative = format!("assets/blocks/{}.png", Uuid::new_v4());
+        let target = self.app_data_dir.join(&relative);
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
         tokio::fs::write(&target, &png).await?;
 
         self.compose
