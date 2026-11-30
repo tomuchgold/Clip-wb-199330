@@ -8,13 +8,49 @@ use std::path::Path;
 
 pub struct HtmlExporter;
 
-async fn image_data_uri(app_data_dir: &Path, relative: &str) -> AppResult<Option<String>> {
+/// 单个媒体内嵌上限：5MB（超过则跳过内嵌，避免 HTML 变成几十兆）
+const MAX_INLINE_BYTES: u64 = 5 * 1024 * 1024;
+
+fn mime_of(ext: &str) -> &'static str {
+    match ext {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "flac" => "audio/flac",
+        "aac" => "audio/aac",
+        _ => "application/octet-stream",
+    }
+}
+
+fn is_audio(ext: &str) -> bool {
+    matches!(ext, "mp3" | "m4a" | "wav" | "ogg" | "flac" | "aac")
+}
+
+/// 媒体文件 → data URI。超过 5MB 返回 None（导出时只留占位说明）。
+async fn media_data_uri(app_data_dir: &Path, relative: &str) -> AppResult<Option<String>> {
     if relative.is_empty() {
         return Ok(None);
     }
-    let bytes = tokio::fs::read(app_data_dir.join(relative)).await?;
+    let path = app_data_dir.join(relative);
+    let meta = tokio::fs::metadata(&path).await?;
+    if meta.len() > MAX_INLINE_BYTES {
+        return Ok(None);
+    }
+    let ext = Path::new(relative)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let bytes = tokio::fs::read(&path).await?;
     Ok(Some(format!(
-        "data:image/png;base64,{}",
+        "data:{};base64,{}",
+        mime_of(&ext),
         STANDARD.encode(bytes)
     )))
 }
@@ -24,7 +60,9 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
     let mut images = Vec::with_capacity(blocks.len());
     for block in blocks {
         if block.image_path.as_deref().map(|p| !p.is_empty()).unwrap_or(false) {
-            images.push(image_data_uri(&ctx.app_data_dir, block.image_path.as_deref().unwrap_or("")).await?);
+            images.push(
+                media_data_uri(&ctx.app_data_dir, block.image_path.as_deref().unwrap_or("")).await?,
+            );
         } else {
             images.push(None);
         }
@@ -48,14 +86,28 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
                             BlockType::Text => div class="block text" {
                                 (maud::PreEscaped(render_markdown(block.content_text.as_deref().unwrap_or(""))))
                                 @if let Some(src) = image {
-                                    figure class="block image" {
-                                        img src=(src) alt="剪贴板图片";
+                                    @if is_audio_path(block.image_path.as_deref()) {
+                                        audio class="block audio" controls src=(src) {}
+                                    } @else {
+                                        figure class="block image" {
+                                            img src=(src) alt="图片";
+                                        }
                                     }
                                 }
                             },
-                            BlockType::Image => @if let Some(src) = image {
-                                figure class="block image" {
-                                    img src=(src) alt="剪贴板图片";
+                            BlockType::Image => {
+                                @if let Some(src) = image {
+                                    @if is_audio_path(block.image_path.as_deref()) {
+                                        div class="block audio-wrap" {
+                                            audio class="block audio" controls src=(src) {}
+                                        }
+                                    } @else {
+                                        figure class="block image" {
+                                            img src=(src) alt="图片";
+                                        }
+                                    }
+                                } @else if block.image_path.is_some() {
+                                    p class="block note" { "（媒体文件超过 5MB，未内嵌）" }
                                 }
                             },
                             BlockType::Divider => hr class="block divider";
@@ -190,4 +242,11 @@ impl Exporter for HtmlExporter {
         tokio::fs::write(output, render(page, blocks, ctx).await?).await?;
         Ok(())
     }
+}
+
+/// 图片块里存的是音频文件时（靠扩展名判定），导出为 audio 而非 img。
+fn is_audio_path(path: Option<&str>) -> bool {
+    path.and_then(|p| Path::new(p).extension().and_then(|s| s.to_str()))
+        .map(|e| is_audio(&e.to_ascii_lowercase()))
+        .unwrap_or(false)
 }
