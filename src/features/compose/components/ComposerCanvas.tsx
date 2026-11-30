@@ -1,17 +1,35 @@
 import { DndContext, closestCenter, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext } from "@dnd-kit/sortable";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { subscribe, EVENTS } from "../../../app/events";
 import Button from "../../../shared/ui/Button";
 import EmptyState from "../../../shared/ui/EmptyState";
+import { bridgeApi } from "../../bridge/api";
 import { useDndSensors } from "../dnd/sensors";
 import { verticalListSortingStrategy } from "../dnd/sortable";
 import { useComposeStore } from "../store";
 import BlockView from "./BlockView";
 
-export default function ComposerCanvas({ embedded = false }: { embedded?: boolean }) {
-  const { currentPageId, pages, blocks, loadPages, addDivider, reorder } = useComposeStore();
+export default function ComposerCanvas({
+  embedded = false,
+  compact = false,
+}: {
+  embedded?: boolean;
+  compact?: boolean;
+}) {
+  const {
+    currentPageId,
+    pages,
+    blocks,
+    loadPages,
+    addDivider,
+    addTextAfter,
+    mergeBlocks,
+    reorder,
+    refreshBlocks,
+  } = useComposeStore();
   const sensors = useDndSensors();
+  const [checked, setChecked] = useState<number[]>([]);
 
   useEffect(() => {
     // 单窗口模式下由 Workspace 统一加载页面与订阅事件，避免重复刷新
@@ -23,6 +41,17 @@ export default function ComposerCanvas({ embedded = false }: { embedded?: boolea
     });
     return () => unlisten?.();
   }, [embedded, loadPages]);
+
+  // 切换页面时清空勾选
+  useEffect(() => setChecked([]), [currentPageId]);
+  // 块变化后剔除已不存在的勾选
+  useEffect(() => {
+    setChecked((prev) => {
+      const alive = new Set(blocks.map((b) => b.id));
+      const next = prev.filter((id) => alive.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [blocks]);
 
   if (!currentPageId) {
     return (
@@ -43,12 +72,110 @@ export default function ComposerCanvas({ embedded = false }: { embedded?: boolea
     }
   };
 
+  const toggleCheck = (id: number) =>
+    setChecked((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+
+  const handleMerge = () => {
+    if (checked.length < 2) return;
+    void mergeBlocks(checked).then(() => setChecked([]));
+  };
+
+  const handleNewBlock = (id: number) => {
+    void addTextAfter(id).then((newId) => {
+      if (newId) {
+        setTimeout(() => {
+          document
+            .querySelector<HTMLTextAreaElement>(`textarea[data-block-id="${newId}"]`)
+            ?.focus();
+        }, 60);
+      }
+    });
+  };
+
+  const handleMoveFocus = (id: number, dir: -1 | 1) => {
+    const index = blocks.findIndex((b) => b.id === id);
+    const target = blocks[index + dir];
+    if (!target || target.type !== "text") return;
+    document
+      .querySelector<HTMLTextAreaElement>(`textarea[data-block-id="${target.id}"]`)
+      ?.focus();
+  };
+
+  // 编辑器空白处粘贴：直接读取系统剪贴板插入为新块。
+  // 文本框内的粘贴交由文本框自身，不在此处理。
+  const handleCanvasPaste = (e: React.ClipboardEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.tagName === "TEXTAREA" || target.tagName === "INPUT") return;
+    e.preventDefault();
+    void bridgeApi
+      .pasteClipboardAsBlock(currentPageId)
+      .then(() => refreshBlocks(currentPageId))
+      .catch(() => undefined);
+  };
+
+  // 原生 DnD：左侧原料拖到块之间的放置区
+  const handleDrop = (e: React.DragEvent, index: number) => {
+    e.preventDefault();
+    const raw = e.dataTransfer.getData("application/x-clip199-item");
+    if (!raw) return;
+    const itemId = Number(raw);
+    if (!Number.isFinite(itemId)) return;
+    void bridgeApi
+      .insertItemAt(itemId, currentPageId, index)
+      .then(() => refreshBlocks(currentPageId))
+      .catch(() => undefined);
+  };
+
+  const dropZone = (index: number) => (
+    <div
+      className="h-1.5 rounded transition hover:bg-sky-200"
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
+      onDrop={(e) => handleDrop(e, index)}
+      title="拖到这里插入"
+    />
+  );
+
   return (
-    <main className="flex-1 overflow-y-auto bg-slate-50 p-8">
-      <div className="mx-auto max-w-3xl rounded-xl bg-white p-10 shadow-sm">
-        <div className="mb-8 flex items-center justify-between border-b border-slate-200 pb-4">
+    <main
+      className={`flex-1 overflow-y-auto bg-slate-50 ${compact ? "p-4" : "p-8"}`}
+      onPaste={handleCanvasPaste}
+      tabIndex={-1}
+    >
+      <div
+        className={`mx-auto rounded-xl bg-white shadow-sm ${
+          compact ? "max-w-none p-6" : "max-w-3xl p-10"
+        }`}
+      >
+        <div
+          className={`flex items-center justify-between border-b border-slate-200 ${
+            compact ? "mb-4 pb-2" : "mb-8 pb-4"
+          }`}
+        >
           <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
-          <Button onClick={() => void addDivider()}>插入分隔线</Button>
+          <div className="flex items-center gap-2">
+            {checked.length >= 2 && (
+              <button
+                className="rounded bg-sky-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-700"
+                onClick={handleMerge}
+              >
+                合并选中 ({checked.length})
+              </button>
+            )}
+            {checked.length > 0 && (
+              <button
+                className="rounded px-2 py-1.5 text-xs text-slate-500 hover:bg-slate-100"
+                onClick={() => setChecked([])}
+              >
+                取消勾选
+              </button>
+            )}
+            <Button onClick={() => void addDivider()}>插入分隔线</Button>
+          </div>
         </div>
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext
@@ -56,12 +183,24 @@ export default function ComposerCanvas({ embedded = false }: { embedded?: boolea
             strategy={verticalListSortingStrategy}
           >
             <div className="space-y-1">
+              {dropZone(0)}
               {blocks.length === 0 ? (
                 <EmptyState
-                  text={embedded ? "点左侧原料插入，或在上方插入分隔线" : "从素材库插入内容，开始创作"}
+                  text={embedded ? "点左侧原料插入，或直接 Ctrl+V 粘贴" : "从素材库插入内容，开始创作"}
                 />
               ) : (
-                blocks.map((block) => <BlockView key={block.id} block={block} />)
+                blocks.map((block, i) => (
+                  <div key={block.id}>
+                    <BlockView
+                      block={block}
+                      checked={checked.includes(block.id)}
+                      onToggleCheck={toggleCheck}
+                      onNewBlock={handleNewBlock}
+                      onMoveFocus={handleMoveFocus}
+                    />
+                    {dropZone(i + 1)}
+                  </div>
+                ))
               )}
             </div>
           </SortableContext>
