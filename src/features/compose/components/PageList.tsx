@@ -8,14 +8,14 @@ export default function PageList() {
   const [title, setTitle] = useState("");
 
   return (
-    <aside className="flex w-56 shrink-0 flex-col gap-3 border-r border-slate-200 bg-white p-4">
-      <h2 className="text-sm font-semibold text-slate-700">页面</h2>
+    <aside className="flex w-56 shrink-0 flex-col gap-3 border-r border-[var(--line)] bg-[var(--panel)] p-4">
+      <h2 className="text-sm font-semibold text-[var(--head)]">页面</h2>
       <div className="flex gap-1">
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="新页面标题"
-          className="min-w-0 flex-1 rounded border border-slate-200 px-2 py-1 text-sm"
+          className="min-w-0 flex-1 rounded border border-[var(--line)] bg-[var(--input)] px-2 py-1 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
         />
         <Button
           variant="primary"
@@ -32,14 +32,16 @@ export default function PageList() {
           <div
             key={page.id}
             className={`flex items-center justify-between rounded px-2 py-1.5 text-sm ${
-              page.id === currentPageId ? "bg-sky-50 text-sky-700" : "text-slate-600"
+              page.id === currentPageId
+                ? "bg-[var(--accent-soft)] text-[var(--head)]"
+                : "text-[var(--muted)]"
             }`}
           >
             <button className="min-w-0 flex-1 truncate text-left" onClick={() => void selectPage(page.id)}>
               {page.title}
             </button>
             <button
-              className="ml-1 text-xs text-slate-400 hover:text-sky-600"
+              className="ml-1 text-xs text-[var(--dim)] transition hover:text-[var(--accent)]"
               onClick={() => {
                 const next = window.prompt("重命名页面", page.title);
                 if (next) void renamePage(page.id, next);
@@ -48,7 +50,7 @@ export default function PageList() {
               改
             </button>
             <button
-              className="ml-1 text-xs text-slate-400 hover:text-red-600"
+              className="ml-1 text-xs text-[var(--dim)] transition hover:text-[var(--danger)]"
               onClick={() => void deletePage(page.id)}
             >
               ×
