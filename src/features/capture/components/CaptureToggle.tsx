@@ -19,25 +19,26 @@ export default function CaptureToggle({ compact = false }: { compact?: boolean }
   }, [refresh]);
 
   const statusText = !state.running ? "未开启" : state.paused ? "已暂停" : "捕获中";
-  const dotClass = state.running && !state.paused ? "bg-emerald-500" : "bg-slate-300";
+  const dotClass =
+    state.running && !state.paused ? "bg-[var(--green)]" : "bg-[var(--dim)]";
 
   if (compact) {
     return (
       <div className="flex items-center gap-2">
         <span className={`h-2 w-2 rounded-full ${dotClass}`} />
-        <span className="text-xs text-slate-500">{statusText}</span>
+        <span className="text-xs text-[var(--muted)]">{statusText}</span>
         {!state.running ? (
           <button
             disabled={busy}
             onClick={() => void toggle()}
-            className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+            className="rounded px-2 py-1 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)] disabled:opacity-50"
           >
             开启
           </button>
         ) : (
           <button
             onClick={() => void setPaused(!state.paused)}
-            className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100"
+            className="rounded px-2 py-1 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
           >
             {state.paused ? "恢复" : "暂停"}
           </button>
@@ -51,7 +52,7 @@ export default function CaptureToggle({ compact = false }: { compact?: boolean }
   return (
     <div className="flex items-center gap-2">
       <span className={`h-2.5 w-2.5 rounded-full ${dotClass}`} />
-      <span className="mr-2 text-sm text-slate-600">{statusText}</span>
+      <span className="mr-2 text-sm text-[var(--muted)]">{statusText}</span>
       <Button disabled={busy} onClick={() => void toggle()}>
         {label}
       </Button>
