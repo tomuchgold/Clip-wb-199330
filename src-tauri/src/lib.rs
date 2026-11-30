@@ -28,7 +28,7 @@ pub fn run() {
             None,
         ))
         // 像微信/QQ 一样常驻托盘：点窗口 X 不退出进程，只隐藏窗口，
-        // 剪贴板捕获继续在后台运行；真正退出走托盘菜单的“退出 clip19933027994”。
+        // 剪贴板捕获继续在后台运行；真正退出走托盘菜单的“退出 clip19933027884”。
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -111,6 +111,7 @@ pub fn run() {
             commands::bridge::bridge_insert_item_at,
             commands::bridge::bridge_paste_clipboard_as_block,
             commands::bridge::bridge_crop_block_image,
+            commands::bridge::bridge_save_block_image,
             commands::bridge::bridge_insert_media,
             commands::bridge::bridge_import_html,
             commands::bridge::bridge_export_html,
@@ -126,5 +127,5 @@ pub fn run() {
             commands::settings::settings_set,
         ])
         .run(tauri::generate_context!())
-        .expect("clip19933027994 启动失败");
+        .expect("clip19933027884 启动失败");
 }
