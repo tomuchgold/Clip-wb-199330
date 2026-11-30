@@ -41,9 +41,9 @@ export default function ComposeToolbar() {
   };
 
   return (
-    <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
+    <header className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--panel)] px-5 py-3">
       <div className="flex items-center gap-3">
-        <h1 className="text-lg font-semibold text-slate-900">ClipCraft · 创作</h1>
+        <h1 className="text-lg font-semibold text-[var(--head)]">ClipCraft · 创作</h1>
         <Button onClick={() => void platformApi.openMain()}>返回素材库</Button>
       </div>
       <div className="flex items-center gap-2">
