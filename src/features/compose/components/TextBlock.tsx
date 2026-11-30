@@ -6,10 +6,10 @@ function previewClass(text: string): string {
   if (first.startsWith("### ")) return "text-lg font-semibold text-slate-900";
   if (first.startsWith("## ")) return "text-xl font-semibold text-slate-900";
   if (first.startsWith("# ")) return "text-2xl font-bold text-slate-900";
-  if (first.startsWith("- ") || first === "-") return "pl-4 list-disc";
-  if (first.startsWith("> ")) return "border-l-4 border-slate-300 pl-3 text-slate-500 italic";
+  if (first.startsWith("- ") || first === "-") return "pl-4 list-disc text-slate-800";
+  if (first.startsWith("> ")) return "border-l-4 border-slate-300 pl-3 text-slate-600 italic";
   if (first.startsWith("```")) return "font-mono text-sm bg-slate-900 text-slate-100";
-  return "text-base leading-7 text-slate-800";
+  return "text-[15px] leading-7 text-slate-900";
 }
 
 export default function TextBlock({
