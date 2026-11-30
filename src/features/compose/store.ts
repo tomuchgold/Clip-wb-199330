@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { settingsApi } from "../settings/api";
+import { bridgeApi } from "../bridge/api";
 import { composeApi } from "./api";
 import type { Block, Page } from "./types";
 
@@ -20,6 +21,20 @@ type ComposeStore = {
   currentPageId: number | null;
   blocks: Block[];
   loading: boolean;
+  /** 当前聚焦的块（分割线、图片按它定位） */
+  focusBlockId: number | null;
+  /** 勾选待合并的块 */
+  checkedIds: number[];
+  /** 预览模式：整页按 Markdown 渲染 */
+  preview: boolean;
+  /** 需要立刻进入编辑态的块（新建块时用） */
+  pendingEditId: number | null;
+  requestEdit: (id: number | null) => void;
+  setFocusBlock: (id: number | null) => void;
+  toggleChecked: (id: number) => void;
+  clearChecked: () => void;
+  setPreview: (on: boolean) => void;
+  insertMedia: (sourcePath: string) => Promise<void>;
   loadPages: () => Promise<void>;
   selectPage: (id: number) => Promise<void>;
   createPage: (title: string) => Promise<Page>;
@@ -40,6 +55,20 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
   currentPageId: null,
   blocks: [],
   loading: false,
+  focusBlockId: null,
+  checkedIds: [],
+  preview: false,
+  pendingEditId: null,
+  requestEdit: (id) => set({ pendingEditId: id }),
+  setFocusBlock: (id) => set({ focusBlockId: id }),
+  toggleChecked: (id) =>
+    set((s) => ({
+      checkedIds: s.checkedIds.includes(id)
+        ? s.checkedIds.filter((x) => x !== id)
+        : [...s.checkedIds, id],
+    })),
+  clearChecked: () => set({ checkedIds: [] }),
+  setPreview: (preview) => set({ preview }),
   loadPages: async () => {
     try {
       const pages = await composeApi.listPages();
@@ -104,7 +133,30 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
     const pageId = get().currentPageId;
     if (!pageId) return;
     try {
-      await composeApi.createBlock(pageId, "divider");
+      const blocks = get().blocks;
+      const focus = get().focusBlockId;
+      const created = await composeApi.createBlock(pageId, "divider");
+      // 默认落在当前编辑块的下方；没有焦点则保持末尾
+      const idx = blocks.findIndex((b) => b.id === focus);
+      if (idx >= 0) {
+        await composeApi.reorder(pageId, created.id, idx + 1);
+      }
+      await get().refreshBlocks(pageId);
+    } catch (error) {
+      console.error(error);
+    }
+  },
+  insertMedia: async (sourcePath) => {
+    const pageId = get().currentPageId;
+    if (!pageId) return;
+    try {
+      const blocks = get().blocks;
+      const focus = get().focusBlockId;
+      const block = await bridgeApi.insertMedia(pageId, sourcePath);
+      const idx = blocks.findIndex((b) => b.id === focus);
+      if (idx >= 0) {
+        await composeApi.reorder(pageId, block.id, idx + 1);
+      }
       await get().refreshBlocks(pageId);
     } catch (error) {
       console.error(error);
