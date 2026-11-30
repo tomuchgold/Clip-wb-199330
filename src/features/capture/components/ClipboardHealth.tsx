@@ -59,19 +59,19 @@ export default function ClipboardHealth() {
   const healthy = diag.alive && diag.errors === 0;
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm shadow-sm">
+    <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-4 py-3 text-sm shadow-sm">
       <div className="mb-2 flex items-center gap-2">
         <span
           className={`h-2.5 w-2.5 rounded-full ${
-            healthy ? "bg-emerald-500" : diag.alive ? "bg-amber-500" : "bg-slate-300"
+            healthy ? "bg-[var(--green)]" : diag.alive ? "bg-[var(--gold)]" : "bg-[var(--dim)]"
           }`}
         />
-        <span className="font-semibold text-slate-800">剪贴板自检</span>
-        <span className="text-xs text-slate-500">
+        <span className="font-semibold text-[var(--head)]">剪贴板自检</span>
+        <span className="text-xs text-[var(--muted)]">
           {diag.alive ? "捕获线程运行中" : "捕获线程未运行"}
         </span>
         <button
-          className="ml-auto rounded-md bg-slate-800 px-3 py-1 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+          className="ml-auto rounded-md bg-[var(--accent)] px-3 py-1 text-xs font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
           onClick={() => void runProbe()}
           disabled={busy}
         >
@@ -79,14 +79,14 @@ export default function ClipboardHealth() {
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs text-slate-600 sm:grid-cols-5">
-        <div>读取次数：<span className="font-mono text-slate-800">{diag.reads}</span></div>
-        <div>入库条数：<span className="font-mono text-slate-800">{diag.captures}</span></div>
-        <div>跳过重复：<span className="font-mono text-slate-800">{diag.skipped}</span></div>
-        <div>错误次数：<span className={`font-mono ${diag.errors ? "text-red-600" : "text-slate-800"}`}>{diag.errors}</span></div>
+      <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs text-[var(--muted)] sm:grid-cols-5">
+        <div>读取次数：<span className="font-mono text-[var(--head)]">{diag.reads}</span></div>
+        <div>入库条数：<span className="font-mono text-[var(--head)]">{diag.captures}</span></div>
+        <div>跳过重复：<span className="font-mono text-[var(--head)]">{diag.skipped}</span></div>
+        <div>错误次数：<span className={`font-mono ${diag.errors ? "text-[var(--danger)]" : "text-[var(--head)]"}`}>{diag.errors}</span></div>
         <div>
           最近捕获：
-          <span className="font-mono text-slate-800">
+          <span className="font-mono text-[var(--head)]">
             {diag.lastCaptureAt ? new Date(diag.lastCaptureAt).toLocaleTimeString() : "—"}
           </span>
         </div>
@@ -98,11 +98,11 @@ export default function ClipboardHealth() {
         </div>
       )}
       {(probe ?? diag.lastProbe) && (
-        <div className="mt-2 rounded bg-emerald-50 px-2 py-1 text-xs text-emerald-800">
+        <div className="mt-2 rounded bg-[var(--green-bg)] px-2 py-1 text-xs text-[var(--green)]">
           系统剪贴板：{describeProbe(probe ?? diag.lastProbe!)}
         </div>
       )}
-      <div className="mt-2 text-[11px] leading-4 text-slate-400">
+      <div className="mt-2 text-[11px] leading-4 text-[var(--dim)]">
         此面板直接读取 Windows 系统剪贴板（与 Word / 微信共用同一份数据）。若读取到内容说明剪贴板已打通；复制任意文字或图片后再点“读取测试”即可验证。
       </div>
     </section>
