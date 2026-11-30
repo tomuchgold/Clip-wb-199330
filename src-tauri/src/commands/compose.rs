@@ -45,6 +45,11 @@ pub async fn page_delete(
 }
 
 #[tauri::command]
+pub async fn used_item_ids(state: State<'_, AppState>) -> AppResult<Vec<i64>> {
+    ComposeService::new(state.pool.clone()).used_item_ids().await
+}
+
+#[tauri::command]
 pub async fn block_list(
     page_id: i64,
     state: State<'_, AppState>,
@@ -95,6 +100,20 @@ pub async fn block_delete(
     ComposeService::new(state.pool.clone()).delete_block(id).await?;
     app.emit(COMPOSE_CHANGED, ())?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn block_merge(
+    app: AppHandle,
+    page_id: i64,
+    ids: Vec<i64>,
+    state: State<'_, AppState>,
+) -> AppResult<Block> {
+    let block = ComposeService::new(state.pool.clone())
+        .merge_blocks(page_id, &ids)
+        .await?;
+    app.emit(COMPOSE_CHANGED, ())?;
+    Ok(block)
 }
 
 #[tauri::command]
