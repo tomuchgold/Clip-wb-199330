@@ -10,7 +10,7 @@ import { useComposeStore } from "../features/compose/store";
 import type { LibraryItem } from "../features/library/types";
 import { platformApi } from "../features/platform/api";
 import RawStream from "../features/workspace/RawStream";
-import { useLayoutStore } from "../features/workspace/layoutStore";
+import { useLayoutStore, type EditorWidth } from "../features/workspace/layoutStore";
 import { useRawStore } from "../features/workspace/store";
 import { useToast } from "./providers";
 
@@ -27,9 +27,11 @@ function Workspace() {
   } = useComposeStore();
   const bindRaw = useRawStore((s) => s.bind);
   const togglePin = useRawStore((s) => s.togglePin);
-  const { sidebarWidth, compact, setSidebarWidth, setCompact } = useLayoutStore();
+  const { sidebarWidth, compact, editorWidth, setSidebarWidth, setCompact, setEditorWidth } =
+    useLayoutStore();
   const { showError } = useToast();
   const [usedIds, setUsedIds] = useState<Set<number>>(new Set());
+  const [showLayout, setShowLayout] = useState(false);
   const dragging = useRef(false);
 
   useEffect(() => {
@@ -162,16 +164,68 @@ function Workspace() {
         <span className="text-xs text-slate-300">|</span>
         <CaptureToggle compact />
         <div className="ml-auto flex items-center gap-2">
-          {/* 紧凑布局切换 */}
-          <button
-            className={`rounded px-2 py-1.5 text-xs ${
-              compact ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-            }`}
-            onClick={() => setCompact(!compact)}
-            title="切换紧凑布局"
-          >
-            {compact ? "紧凑" : "标准"}
-          </button>
+          {/* 布局设置入口 */}
+          <div className="relative">
+            <button
+              className={`rounded px-2.5 py-1.5 text-xs ${
+                showLayout ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+              }`}
+              onClick={() => setShowLayout((v) => !v)}
+              title="布局设置"
+            >
+              布局 ▾
+            </button>
+            {showLayout && (
+              <div className="absolute right-0 top-full z-30 mt-1 w-60 rounded-lg border border-slate-200 bg-white p-3 shadow-xl">
+                <div className="mb-2 text-[11px] font-semibold text-slate-500">左侧原料栏宽度</div>
+                <div className="mb-3 flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={160}
+                    max={720}
+                    step={10}
+                    value={sidebarWidth}
+                    onChange={(e) => setSidebarWidth(Number(e.target.value))}
+                    className="h-1.5 w-full accent-sky-600"
+                  />
+                  <span className="w-10 shrink-0 text-right text-[11px] text-slate-500">
+                    {sidebarWidth}px
+                  </span>
+                </div>
+                <div className="mb-2 text-[11px] font-semibold text-slate-500">编辑区宽度</div>
+                <div className="mb-3 grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { key: "narrow", label: "适中" },
+                      { key: "wide", label: "宽" },
+                      { key: "full", label: "铺满" },
+                    ] as { key: EditorWidth; label: string }[]
+                  ).map((opt) => (
+                    <button
+                      key={opt.key}
+                      className={`rounded px-2 py-1.5 text-[11px] ${
+                        editorWidth === opt.key
+                          ? "bg-sky-600 text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                      onClick={() => setEditorWidth(opt.key)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <label className="flex cursor-pointer items-center justify-between rounded px-1 py-1">
+                  <span className="text-[11px] font-semibold text-slate-500">紧凑模式</span>
+                  <input
+                    type="checkbox"
+                    checked={compact}
+                    onChange={(e) => setCompact(e.target.checked)}
+                    className="h-4 w-4 accent-sky-600"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
           {currentPageId && (
             <button
               className="rounded px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
@@ -272,7 +326,7 @@ function Workspace() {
           onMouseDown={startDrag}
           title="拖动调整左侧宽度"
         />
-        <ComposerCanvas embedded compact={compact} />
+        <ComposerCanvas embedded compact={compact} editorWidth={editorWidth} />
       </div>
     </div>
   );
