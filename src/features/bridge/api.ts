@@ -10,6 +10,7 @@ export const bridgeApi = {
     cmd<Block>("bridge_paste_clipboard_as_block", { pageId }),
   cropBlockImage: (blockId: number, ratio: string) =>
     cmd<Block>("bridge_crop_block_image", { blockId, ratio }),
+  readAssetDataUrl: (path: string) => cmd<string>("asset_read_data_url", { path }),
   saveBlockImage: (blockId: number, dataUrl: string) =>
     cmd<Block>("bridge_save_block_image", { blockId, dataUrl }),
   insertMedia: (pageId: number, sourcePath: string) =>
