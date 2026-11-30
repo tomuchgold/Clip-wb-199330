@@ -1,3 +1,4 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { subscribe, EVENTS } from "./events";
@@ -15,15 +16,86 @@ import { useLayoutStore, type EditorWidth } from "../features/workspace/layoutSt
 import { useRawStore } from "../features/workspace/store";
 import { useToast } from "./providers";
 
-const APP_NAME = "clip19933027994";
+const APP_NAME = "clip19933027884";
 
-/** 导出文件名：clip-年月日时分秒 */
+/** 年月日时分秒，例如 20261130175730 */
 function exportStamp(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
-  return `clip-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(
     d.getMinutes(),
   )}${p(d.getSeconds())}`;
+}
+
+/** 文件名里的标题：去掉系统不允许的字符，太长就截断 */
+function safeTitle(title: string): string {
+  const cleaned = title
+    .replace(/[\\/:*?"<>|\n\r\t]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40)
+    .trim();
+  return cleaned || "未命名";
+}
+
+
+/**
+ * 顶栏显示名：点一下就改，回车 / 失焦生效，Esc 取消。
+ * 存在 localStorage，只影响界面，不写业务库。
+ */
+function AppNameEditor() {
+  const appName = useLayoutStore((s) => s.appName);
+  const setAppName = useLayoutStore((s) => s.setAppName);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(appName);
+
+  useEffect(() => {
+    setDraft(appName);
+    // 窗口标题也跟着走，托盘提示仍是安装名
+    void getCurrentWindow()
+      .setTitle(appName)
+      .catch(() => undefined);
+  }, [appName]);
+
+  if (!editing) {
+    return (
+      <button
+        className="max-w-56 truncate rounded px-1 text-base font-semibold tracking-tight text-[var(--head)] transition hover:bg-[var(--hover)]"
+        onClick={() => {
+          setDraft(appName);
+          setEditing(true);
+        }}
+        title="点一下改成你喜欢的名字"
+      >
+        {appName}
+      </button>
+    );
+  }
+
+  return (
+    <input
+      autoFocus
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        setAppName(draft);
+        setEditing(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          setAppName(draft);
+          setEditing(false);
+        }
+        if (e.key === "Escape") {
+          setDraft(appName);
+          setEditing(false);
+        }
+      }}
+      className="w-48 rounded border border-[var(--accent)] bg-[var(--input)] px-1.5 py-0.5 text-base font-semibold text-[var(--head)] outline-none"
+      placeholder="给这个名字起个名"
+    />
+  );
 }
 
 function Workspace() {
@@ -46,8 +118,16 @@ function Workspace() {
   } = useComposeStore();
   const bindRaw = useRawStore((s) => s.bind);
   const togglePin = useRawStore((s) => s.togglePin);
-  const { sidebarWidth, compact, editorWidth, setSidebarWidth, setCompact, setEditorWidth } =
-    useLayoutStore();
+  const {
+    sidebarWidth,
+    compact,
+    editorWidth,
+    appName,
+    setSidebarWidth,
+    setCompact,
+    setEditorWidth,
+    setAppName,
+  } = useLayoutStore();
   const { showError } = useToast();
   const [usedIds, setUsedIds] = useState<Set<number>>(new Set());
   const [showLayout, setShowLayout] = useState(false);
@@ -164,7 +244,8 @@ function Workspace() {
       return;
     }
     try {
-      const base = exportStamp();
+      const page = pages.find((p) => p.id === currentPageId);
+      const base = `${exportStamp()}-${APP_NAME}-${safeTitle(page?.title ?? "未命名")}`;
       const path = await save({
         defaultPath: format === "html" ? `${base}.html` : `${base}.pdf`,
         filters: [
@@ -216,9 +297,7 @@ function Workspace() {
           compact ? "px-3 py-1.5" : "px-4 py-2.5"
         }`}
       >
-        <span className="text-base font-semibold tracking-tight text-[var(--head)]">
-          {APP_NAME}
-        </span>
+        <AppNameEditor />
         <span className="text-xs text-[var(--dim)]">|</span>
         <CaptureToggle compact />
         <div className="ml-auto flex items-center gap-1.5">
@@ -282,6 +361,14 @@ function Workspace() {
             {showLayout && (
               <div className="absolute right-0 top-full z-30 mt-1 w-64 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 shadow-xl">
                 <ThemePicker />
+                <div className="my-3 border-t border-[var(--line-soft)]" />
+                <div className="mb-2 text-[11px] font-semibold text-[var(--muted)]">顶栏显示名</div>
+                <input
+                  value={appName}
+                  onChange={(e) => setAppName(e.target.value)}
+                  className="mb-3 w-full rounded border border-[var(--line)] bg-[var(--input)] px-2 py-1 text-xs text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                  placeholder={APP_NAME}
+                />
                 <div className="my-3 border-t border-[var(--line-soft)]" />
                 <div className="mb-2 text-[11px] font-semibold text-[var(--muted)]">
                   左侧原料栏宽度
