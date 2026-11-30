@@ -4,6 +4,12 @@ import type { Block } from "../compose/types";
 export const bridgeApi = {
   insertItemAsBlock: (itemId: number, pageId: number) =>
     cmd<Block>("bridge_insert_item_as_block", { itemId, pageId }),
+  insertItemAt: (itemId: number, pageId: number, index: number) =>
+    cmd<Block[]>("bridge_insert_item_at", { itemId, pageId, index }),
+  pasteClipboardAsBlock: (pageId: number) =>
+    cmd<Block>("bridge_paste_clipboard_as_block", { pageId }),
+  copyPageAsRichText: (pageId: number) =>
+    cmd<void>("bridge_copy_page_as_rich_text", { pageId }),
   exportHtml: (pageId: number, outputPath: string) =>
     cmd<string>("bridge_export_html", { pageId, outputPath }),
   exportPdf: (pageId: number, outputPath: string) =>
