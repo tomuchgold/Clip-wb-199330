@@ -179,8 +179,13 @@ impl BridgeService {
             .get_block(block_id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("块 #{block_id}")))?;
-        if block.kind != BlockType::Image {
-            return Err(AppError::Invalid("只有图片块可以裁剪".into()));
+        let has_image = block
+            .image_path
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        if !has_image {
+            return Err(AppError::Invalid("该块没有可裁剪的图片".into()));
         }
         let current = block
             .image_path
