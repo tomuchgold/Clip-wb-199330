@@ -10,6 +10,7 @@ import { useComposeStore } from "../features/compose/store";
 import type { LibraryItem } from "../features/library/types";
 import { platformApi } from "../features/platform/api";
 import RawStream from "../features/workspace/RawStream";
+import ThemePicker from "../features/workspace/ThemePicker";
 import { useLayoutStore, type EditorWidth } from "../features/workspace/layoutStore";
 import { useRawStore } from "../features/workspace/store";
 import { useToast } from "./providers";
@@ -153,31 +154,37 @@ function Workspace() {
   };
 
   return (
-    <div className="flex h-full flex-col bg-slate-100">
+    <div className="flex h-full flex-col bg-[var(--bg)] text-[var(--text)]">
       {/* 顶栏：应用名 + 捕获 + 导出 */}
       <header
-        className={`flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white ${
+        className={`flex shrink-0 items-center gap-3 border-b border-[var(--line)] bg-[var(--panel)] ${
           compact ? "px-3 py-1.5" : "px-4 py-2.5"
         }`}
       >
-        <span className="text-base font-semibold text-slate-900">clip199</span>
-        <span className="text-xs text-slate-300">|</span>
+        <span className="text-base font-semibold text-[var(--head)]">clip199</span>
+        <span className="text-xs text-[var(--dim)]">|</span>
         <CaptureToggle compact />
         <div className="ml-auto flex items-center gap-2">
           {/* 布局设置入口 */}
           <div className="relative">
             <button
-              className={`rounded px-2.5 py-1.5 text-xs ${
-                showLayout ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+              className={`rounded px-2.5 py-1.5 text-xs transition ${
+                showLayout
+                  ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                  : "text-[var(--muted)] hover:bg-[var(--hover)]"
               }`}
               onClick={() => setShowLayout((v) => !v)}
-              title="布局设置"
+              title="布局与配色"
             >
               布局 ▾
             </button>
             {showLayout && (
-              <div className="absolute right-0 top-full z-30 mt-1 w-60 rounded-lg border border-slate-200 bg-white p-3 shadow-xl">
-                <div className="mb-2 text-[11px] font-semibold text-slate-500">左侧原料栏宽度</div>
+              <div className="absolute right-0 top-full z-30 mt-1 w-64 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 shadow-xl">
+                <ThemePicker />
+                <div className="my-3 border-t border-[var(--line-soft)]" />
+                <div className="mb-2 text-[11px] font-semibold text-[var(--muted)]">
+                  左侧原料栏宽度
+                </div>
                 <div className="mb-3 flex items-center gap-2">
                   <input
                     type="range"
@@ -186,13 +193,13 @@ function Workspace() {
                     step={10}
                     value={sidebarWidth}
                     onChange={(e) => setSidebarWidth(Number(e.target.value))}
-                    className="h-1.5 w-full accent-sky-600"
+                    className="h-1.5 w-full"
                   />
-                  <span className="w-10 shrink-0 text-right text-[11px] text-slate-500">
+                  <span className="w-10 shrink-0 text-right text-[11px] text-[var(--dim)]">
                     {sidebarWidth}px
                   </span>
                 </div>
-                <div className="mb-2 text-[11px] font-semibold text-slate-500">编辑区宽度</div>
+                <div className="mb-2 text-[11px] font-semibold text-[var(--muted)]">编辑区宽度</div>
                 <div className="mb-3 grid grid-cols-3 gap-1">
                   {(
                     [
@@ -203,10 +210,10 @@ function Workspace() {
                   ).map((opt) => (
                     <button
                       key={opt.key}
-                      className={`rounded px-2 py-1.5 text-[11px] ${
+                      className={`rounded px-2 py-1.5 text-[11px] transition ${
                         editorWidth === opt.key
-                          ? "bg-sky-600 text-white"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                          : "bg-[var(--panel2)] text-[var(--muted)] hover:bg-[var(--hover)]"
                       }`}
                       onClick={() => setEditorWidth(opt.key)}
                     >
@@ -215,12 +222,12 @@ function Workspace() {
                   ))}
                 </div>
                 <label className="flex cursor-pointer items-center justify-between rounded px-1 py-1">
-                  <span className="text-[11px] font-semibold text-slate-500">紧凑模式</span>
+                  <span className="text-[11px] font-semibold text-[var(--muted)]">紧凑模式</span>
                   <input
                     type="checkbox"
                     checked={compact}
                     onChange={(e) => setCompact(e.target.checked)}
-                    className="h-4 w-4 accent-sky-600"
+                    className="h-4 w-4"
                   />
                 </label>
               </div>
@@ -228,7 +235,7 @@ function Workspace() {
           </div>
           {currentPageId && (
             <button
-              className="rounded px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
+              className="rounded px-2.5 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
               onClick={() => void bridgeApi.copyPageToClipboard(currentPageId)}
             >
               复制全文
@@ -236,7 +243,7 @@ function Workspace() {
           )}
           {currentPageId && (
             <button
-              className="rounded px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
+              className="rounded px-2.5 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
               onClick={() => void copyRichText()}
               title="带格式复制，可直接粘贴到微信 / Word"
             >
@@ -244,19 +251,19 @@ function Workspace() {
             </button>
           )}
           <button
-            className="rounded px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
+            className="rounded px-2.5 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
             onClick={() => void exportAs("html")}
           >
             导出 HTML
           </button>
           <button
-            className="rounded bg-sky-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-700"
+            className="rounded bg-[var(--accent)] px-2.5 py-1.5 text-xs font-medium text-[var(--on-accent)] transition hover:bg-[var(--accent-hover)]"
             onClick={() => void exportAs("pdf")}
           >
             导出 PDF
           </button>
           <button
-            className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="rounded p-1.5 text-[var(--dim)] transition hover:bg-[var(--hover)] hover:text-[var(--text)]"
             onClick={() => void platformApi.quit()}
             title="退出"
           >
@@ -267,43 +274,50 @@ function Workspace() {
 
       {/* 页面标签条 */}
       <div
-        className={`flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-200 bg-white ${
+        className={`flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--line)] bg-[var(--panel)] ${
           compact ? "px-2 py-1" : "px-3 py-1.5"
         }`}
       >
-        {pages.map((page) => (
-          <div
-            key={page.id}
-            className={`group flex shrink-0 items-center gap-1 rounded px-2.5 py-1 text-xs ${
-              page.id === currentPageId
-                ? "bg-slate-900 text-white"
-                : "text-slate-500 hover:bg-slate-100"
-            }`}
-          >
-            <button onClick={() => void selectPage(page.id)} className="max-w-40 truncate">
-              {page.title}
-            </button>
-            <button
-              className="text-[11px] text-slate-300 group-hover:text-slate-500"
-              onClick={() => {
-                const next = window.prompt("重命名页面", page.title);
-                if (next) void renamePage(page.id, next);
-              }}
-              title="重命名"
+        {pages.map((page) => {
+          const active = page.id === currentPageId;
+          return (
+            <div
+              key={page.id}
+              className={`group flex shrink-0 items-center gap-1 rounded px-2.5 py-1 text-xs transition ${
+                active
+                  ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                  : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--head)]"
+              }`}
             >
-              ✎
-            </button>
-            <button
-              className="text-[11px] text-slate-300 group-hover:text-red-500"
-              onClick={() => void deletePage(page.id)}
-              title="删除"
-            >
-              ×
-            </button>
-          </div>
-        ))}
+              <button onClick={() => void selectPage(page.id)} className="max-w-40 truncate">
+                {page.title}
+              </button>
+              <button
+                className={`text-[11px] transition ${
+                  active ? "opacity-70 hover:opacity-100" : "text-[var(--dim)] hover:text-[var(--head)]"
+                }`}
+                onClick={() => {
+                  const next = window.prompt("重命名页面", page.title);
+                  if (next) void renamePage(page.id, next);
+                }}
+                title="重命名"
+              >
+                ✎
+              </button>
+              <button
+                className={`text-[11px] transition ${
+                  active ? "opacity-70 hover:opacity-100" : "text-[var(--dim)] hover:text-[var(--danger)]"
+                }`}
+                onClick={() => void deletePage(page.id)}
+                title="删除"
+              >
+                ×
+              </button>
+            </div>
+          );
+        })}
         <button
-          className="shrink-0 rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          className="shrink-0 rounded px-2 py-1 text-xs text-[var(--dim)] transition hover:bg-[var(--hover)] hover:text-[var(--text)]"
           onClick={() => void newPage()}
           title="新建页面"
         >
@@ -322,7 +336,7 @@ function Workspace() {
         />
         {/* 拖动分隔线 */}
         <div
-          className="w-1.5 shrink-0 cursor-col-resize bg-slate-200 transition hover:bg-sky-400"
+          className="w-1.5 shrink-0 cursor-col-resize bg-[var(--line-soft)] transition hover:bg-[var(--accent)]"
           onMouseDown={startDrag}
           title="拖动调整左侧宽度"
         />
