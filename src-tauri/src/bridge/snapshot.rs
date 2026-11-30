@@ -159,6 +159,104 @@ impl BridgeService {
         self.compose.reorder_block(page_id, block.id, index).await
     }
 
+    /// 插入本地图片或音频：文件复制进 app data，再建块。
+    /// 音频复用 Image 块（靠扩展名分流渲染），避免重建 blocks 表的类型约束。
+    pub async fn insert_media(&self, page_id: i64, source: &str) -> AppResult<Block> {
+        let src = Path::new(source);
+        if !src.is_file() {
+            return Err(AppError::Invalid(format!("文件不存在：{source}")));
+        }
+        let ext = src
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let allowed = [
+            "png", "jpg", "jpeg", "gif", "webp", "bmp", "mp3", "m4a", "wav", "ogg", "flac", "aac",
+        ];
+        if !allowed.contains(&ext.as_str()) {
+            return Err(AppError::Invalid(format!("不支持的媒体格式：.{ext}")));
+        }
+        let relative = format!("assets/media/{}.{}", Uuid::new_v4(), ext);
+        let target = self.app_data_dir.join(&relative);
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::copy(src, &target).await?;
+        self.compose
+            .create_block(page_id, BlockType::Image, None, Some(relative.replace('\\', "/")))
+            .await
+    }
+
+    /// 打开 clip199 导出的 HTML，还原成新页面（增量编辑）。
+    pub async fn import_html(&self, source: &str) -> AppResult<Page> {
+        let path = Path::new(source);
+        let html = tokio::fs::read_to_string(path).await?;
+        let fallback = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("导入页面")
+            .to_string();
+        let title = extract_tag_text(&html, "h1")
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .unwrap_or(fallback);
+        let page = self.compose.create_page(&title).await?;
+
+        for (kind, fragment) in split_exported_blocks(&html) {
+            match kind {
+                "divider" => {
+                    self.compose
+                        .create_block(page.id, BlockType::Divider, None, None)
+                        .await?;
+                }
+                "text" => {
+                    let (text, media) = html_to_markdown(&fragment);
+                    let mut image_rel = None;
+                    if let Some((ext, b64)) = media {
+                        image_rel = Some(self.save_base64_asset(&ext, &b64).await?);
+                    }
+                    if text.trim().is_empty() && image_rel.is_none() {
+                        continue;
+                    }
+                    let content = if text.trim().is_empty() {
+                        None
+                    } else {
+                        Some(text)
+                    };
+                    self.compose
+                        .create_block(page.id, BlockType::Text, content, image_rel)
+                        .await?;
+                }
+                _ => {
+                    if let Some((ext, b64)) = first_media(&fragment) {
+                        let rel = self.save_base64_asset(&ext, &b64).await?;
+                        self.compose
+                            .create_block(page.id, BlockType::Image, None, Some(rel))
+                            .await?;
+                    }
+                }
+            }
+        }
+
+        Ok(page)
+    }
+
+    /// 把 data URI 里的 base64 落成 app data 下的资源文件，返回相对路径。
+    async fn save_base64_asset(&self, ext: &str, b64: &str) -> AppResult<String> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let bytes = STANDARD
+            .decode(b64.trim())
+            .map_err(|e| AppError::Invalid(format!("图片数据解析失败：{e}")))?;
+        let relative = format!("assets/media/{}.{}", Uuid::new_v4(), ext);
+        let target = self.app_data_dir.join(&relative);
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::write(&target, bytes).await?;
+        Ok(relative.replace('\\', "/"))
+    }
+
     async fn copy_block_image(&self, relative: &str) -> AppResult<String> {
         let source = self.app_data_dir.join(relative);
         let bytes = tokio::fs::read(&source).await?;
@@ -334,5 +432,219 @@ fn extract_body(html: &str) -> String {
     match (start, end) {
         (Some(s), Some(e)) if s <= e => html[s..e].trim().to_string(),
         _ => html.trim().to_string(),
+    }
+}
+
+// ---------- HTML 反解析（导入自己导出的文档） ----------
+
+const BLOCK_MARKS: [(&str, &str); 4] = [
+    ("text", "class=\"block text\""),
+    ("image", "class=\"block image\""),
+    ("audio", "class=\"block audio\""),
+    ("divider", "class=\"block divider\""),
+];
+
+/// 按导出时的块标记把文档切成若干片段。
+fn split_exported_blocks(html: &str) -> Vec<(&'static str, String)> {
+    let mut hits: Vec<(usize, &'static str)> = Vec::new();
+    for (kind, mark) in BLOCK_MARKS {
+        let mut from = 0;
+        while let Some(pos) = html[from..].find(mark) {
+            let abs = from + pos;
+            hits.push((abs, kind));
+            from = abs + mark.len();
+        }
+    }
+    hits.sort_by_key(|h| h.0);
+
+    let mut out = Vec::new();
+    for (i, (pos, kind)) in hits.iter().enumerate() {
+        let end = hits
+            .get(i + 1)
+            .map(|(p, _)| *p)
+            .unwrap_or_else(|| html.find("</main>").unwrap_or(html.len()));
+        if *pos >= end {
+            continue;
+        }
+        out.push((*kind, html[*pos..end].to_string()));
+    }
+    out
+}
+
+/// 取第一个指定标签的纯文本内容（用于页面标题）。
+fn extract_tag_text(html: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}");
+    let start = html.find(&open)?;
+    let gt = html[start..].find('>')? + start;
+    let close = format!("</{tag}>");
+    let end = html[gt..].find(&close)? + gt;
+    Some(unescape_html(&html[gt + 1..end]))
+}
+
+/// 从片段里取出第一个 data URI：(扩展名, base64)。
+fn first_media(fragment: &str) -> Option<(String, String)> {
+    let pos = fragment.find("src=\"data:")? + 5;
+    let quote_end = fragment[pos..].find('"')? + pos;
+    parse_data_uri(&fragment[pos..quote_end])
+}
+
+/// `data:image/png;base64,xxxx` → ("png", "xxxx")
+fn parse_data_uri(uri: &str) -> Option<(String, String)> {
+    let rest = uri.strip_prefix("data:")?;
+    let comma = rest.find(',')?;
+    let meta = &rest[..comma];
+    let payload = &rest[comma + 1..];
+    if !meta.contains("base64") {
+        return None;
+    }
+    let mime = meta.split(';').next().unwrap_or("");
+    let ext = match mime.trim() {
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/bmp" => "bmp",
+        "audio/mpeg" | "audio/mp3" => "mp3",
+        "audio/mp4" | "audio/m4a" | "audio/x-m4a" => "m4a",
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
+        "audio/ogg" => "ogg",
+        "audio/flac" => "flac",
+        "audio/aac" => "aac",
+        _ => "png",
+    };
+    Some((ext.to_string(), payload.to_string()))
+}
+
+/// 把导出的 HTML 片段反向还原成轻量 Markdown，同时抽出内嵌图片。
+fn html_to_markdown(fragment: &str) -> (String, Option<(String, String)>) {
+    let mut out = String::new();
+    let mut media = None;
+    let mut rest = fragment;
+
+    while let Some(lt) = rest.find('<') {
+        let text = &rest[..lt];
+        if !text.trim().is_empty() {
+            out.push_str(&unescape_html(text));
+        }
+        let gt = match rest[lt..].find('>') {
+            Some(p) => lt + p,
+            None => break,
+        };
+        let tag = rest[lt + 1..gt].trim().to_string();
+        rest = &rest[gt + 1..];
+
+        let name = tag
+            .trim_start_matches('/')
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_string();
+        let closing = tag.starts_with('/');
+
+        match name.as_str() {
+            "h3" if !closing => out.push_str("\n### "),
+            "h2" if !closing => out.push_str("\n## "),
+            "p" if !closing => out.push('\n'),
+            "li" if !closing => out.push_str("\n- "),
+            "blockquote" if !closing => out.push_str("\n> "),
+            "strong" => out.push_str("**"),
+            "br" => out.push('\n'),
+            "img" if !closing => {
+                if media.is_none() {
+                    if let Some(src) = attr_value(&tag, "src") {
+                        media = parse_data_uri(&src);
+                    }
+                }
+            }
+            "pre" if !closing => {
+                if let Some(end) = rest.find("</pre>") {
+                    let inner = &rest[..end];
+                    let code = unescape_html(&strip_tags(inner));
+                    out.push_str("\n```\n");
+                    out.push_str(code.trim_end_matches('\n'));
+                    out.push_str("\n```\n");
+                    rest = &rest[end + "</pre>".len()..];
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // 收尾：压缩空行、去掉行尾空格
+    let cleaned = out
+        .lines()
+        .map(|l| l.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let trimmed = cleaned.trim_matches('\n').trim().to_string();
+    (trimmed, media)
+}
+
+/// 从标签字符串里取属性值。
+fn attr_value(tag: &str, key: &str) -> Option<String> {
+    let needle = format!("{key}=\"");
+    let pos = tag.find(&needle)? + needle.len();
+    let end = tag[pos..].find('"')? + pos;
+    Some(tag[pos..end].to_string())
+}
+
+fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut inside = false;
+    for ch in s.chars() {
+        match ch {
+            '<' => inside = true,
+            '>' => inside = false,
+            c if !inside => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn unescape_html(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+
+    const DOC: &str = r#"<main class="page"><h1>周报</h1><div class="block text"><h2>小结</h2><p>正文<strong>重点</strong></p><ul><li>甲</li><li>乙</li></ul></div><figure class="block image"><img src="data:image/png;base64,QUJD" alt="图片"></figure><hr class="block divider"></main>"#;
+
+    #[test]
+    fn splits_blocks() {
+        let parts = split_exported_blocks(DOC);
+        assert_eq!(parts.len(), 3, "应切成文字/图片/分隔线三块");
+        assert_eq!(parts[0].0, "text");
+        assert_eq!(parts[1].0, "image");
+        assert_eq!(parts[2].0, "divider");
+    }
+
+    #[test]
+    fn text_back_to_markdown() {
+        let parts = split_exported_blocks(DOC);
+        let (md, media) = html_to_markdown(&parts[0].1);
+        assert!(md.contains("## 小结"), "标题应还原为 ## : {md}");
+        assert!(md.contains("正文**重点**"), "粗体应还原: {md}");
+        assert!(md.contains("- 甲") && md.contains("- 乙"), "列表应还原: {md}");
+        assert!(media.is_none());
+    }
+
+    #[test]
+    fn extracts_media() {
+        let parts = split_exported_blocks(DOC);
+        let media = first_media(&parts[1].1).expect("应识别出内嵌图片");
+        assert_eq!(media.0, "png");
+        assert_eq!(media.1, "QUJD");
+    }
+
+    #[test]
+    fn reads_title() {
+        assert_eq!(extract_tag_text(DOC, "h1").as_deref(), Some("周报"));
     }
 }
