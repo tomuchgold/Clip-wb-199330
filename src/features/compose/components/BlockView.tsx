@@ -1,7 +1,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "../../../shared/lib/cn";
 import { layerClass, LAYER_LABEL, useBlockLayer } from "../blockLayer";
 import { useComposeStore } from "../store";
@@ -37,7 +37,6 @@ export default function BlockView({
   block,
   index,
   layerOrder = "textFirst",
-  setLayerOrder,
   onNewBlock,
   onMoveFocus,
   onFocusBlock,
@@ -45,8 +44,8 @@ export default function BlockView({
   block: Block;
   /** 卡片序号，从 1 开始 */
   index: number;
+  /** 全局默认层序，块内没单独调过就用它 */
   layerOrder?: "textFirst" | "imageFirst";
-  setLayerOrder?: (order: "textFirst" | "imageFirst") => void;
   onNewBlock?: (id: number) => void;
   onMoveFocus?: (id: number, dir: -1 | 1) => void;
   onFocusBlock?: (id: number | null) => void;
@@ -61,15 +60,12 @@ export default function BlockView({
   const toggleChecked = useComposeStore((s) => s.toggleChecked);
   const layers = useBlockLayer((s) => s.layers);
   const cycleLayer = useBlockLayer((s) => s.cycle);
+  const orders = useBlockLayer((s) => s.orders);
+  const setOrder = useBlockLayer((s) => s.setOrder);
 
   const [source, setSource] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  // 图文块内部：图片层单独可拖，可以把图拖到文字上面或下面
-  const [mediaFirst, setMediaFirst] = useState(layerOrder === "imageFirst");
-
-  useEffect(() => {
-    setMediaFirst(layerOrder === "imageFirst");
-  }, [layerOrder]);
+  const textRef = useRef<HTMLDivElement>(null);
 
   const checked = checkedIds.includes(block.id);
   const isAudio = block.imagePath ? AUDIO_EXT.test(block.imagePath) : false;
@@ -77,17 +73,16 @@ export default function BlockView({
   const label =
     block.type === "text" ? "文字" : block.type === "image" ? (isAudio ? "音频" : "图片") : "分隔线";
 
-  // 图片层：自己是一个可拖动的子层，位置独立于文字层
+  // 本块自己的层序（拖过就记住），没拖过跟随全局
+  const innerOrder = orders[block.id] ?? (layerOrder === "imageFirst" ? "imageFirst" : "textFirst");
+  const mediaFirst = innerOrder === "imageFirst";
+
   const mediaNode = block.imagePath ? (
     <MediaLayer
-      id={`media-${block.id}`}
       first={mediaFirst}
-      onLayoutChange={(first) => {
-        // 单块手调之后，同时写进全局偏好，后续块保持一致
-        if (first !== (layerOrder === "imageFirst")) {
-          setLayerOrder?.(first ? "imageFirst" : "textFirst");
-        }
-      }}
+      textRef={textRef}
+      onDrop={(first) => setOrder(block.id, first ? "imageFirst" : "textFirst")}
+      onToggle={() => setOrder(block.id, mediaFirst ? "textFirst" : "imageFirst")}
     >
       {isAudio ? (
         <AudioBlock path={block.imagePath} onRemove={() => void deleteBlock(block.id)} />
@@ -114,7 +109,7 @@ export default function BlockView({
         checked
           ? "border-[var(--accent)] bg-[var(--accent-soft)]"
           : "border-transparent hover:border-[var(--line)] hover:bg-[var(--panel2)]",
-        // 图片卡片可以被抬到其他卡片上面，或被压到下面
+        // 整块可以抬到相邻卡片上面 / 沉到下面
         block.type === "image" || hasImage ? layerClass(layer) : "z-10",
         isDragging && "z-40 border-[var(--accent)] bg-[var(--panel)] shadow-lg",
       )}
@@ -185,7 +180,7 @@ export default function BlockView({
                 layer !== "normal" && "text-[var(--accent)]",
               )}
               onClick={() => cycleLayer(block.id)}
-              title="卡片层级：普通 → 浮到上面 → 沉到下面"
+              title="整块层级：普通 → 浮到上面 → 沉到下面"
             >
               {LAYER_LABEL[layer]}
             </button>
@@ -196,21 +191,23 @@ export default function BlockView({
       {block.type === "text" && (
         <>
           {/*
-            图文块 = 文字层 + 图片层，两块各占各的位置，互不遮挡。
-            顺序由「文字在上 / 图片在上」决定，像 PS 里拖图层，不是把图塞进文字里。
+            图文块 = 文字层 + 图片层。两层的上下顺序独立保存：
+            拖「图片层」的把手到文字上方 / 下方，松手即换位，跟 PS 图层一样。
           */}
           {mediaNode && mediaFirst && mediaNode}
-          <TextBlock
-            blockId={block.id}
-            text={block.contentText}
-            onCommit={(value) => void updateText(block.id, value)}
-            onNewBlock={() => onNewBlock?.(block.id)}
-            onMoveFocus={(dir) => onMoveFocus?.(block.id, dir)}
-            onDeleteEmpty={() => void deleteBlock(block.id)}
-            forceSource={source}
-            collapsed={collapsed}
-            onExpand={() => setCollapsed(false)}
-          />
+          <div ref={textRef}>
+            <TextBlock
+              blockId={block.id}
+              text={block.contentText}
+              onCommit={(value) => void updateText(block.id, value)}
+              onNewBlock={() => onNewBlock?.(block.id)}
+              onMoveFocus={(dir) => onMoveFocus?.(block.id, dir)}
+              onDeleteEmpty={() => void deleteBlock(block.id)}
+              forceSource={source}
+              collapsed={collapsed}
+              onExpand={() => setCollapsed(false)}
+            />
+          </div>
           {mediaNode && !mediaFirst && mediaNode}
         </>
       )}
@@ -232,52 +229,106 @@ export default function BlockView({
 }
 
 /**
- * 图片层：一条可拖拽的独立层，能把图拖到文字上面或下面。
- * 拖到文字上方 → 图在上；拖到下方 → 图在下。松手立刻换位，不改数据结构。
+ * 图片层：按住把手上下拖，拖到文字上方 / 下方松手即换位。
+ * 拖动时画一条虚线指示"会插到这里"，松手前不动版面。
  */
 function MediaLayer({
-  id,
   first,
-  onLayoutChange,
+  textRef,
+  onDrop,
+  onToggle,
   children,
 }: {
-  id: string;
   first: boolean;
-  onLayoutChange: (first: boolean) => void;
+  textRef: React.RefObject<HTMLDivElement>;
+  onDrop: (first: boolean) => void;
+  onToggle: () => void;
   children: React.ReactNode;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id,
-  });
+  const [dragging, setDragging] = useState(false);
+  const [pointerY, setPointerY] = useState<number | null>(null);
+  const [hint, setHint] = useState<"up" | "down" | null>(null);
+  const active = useRef(false);
+
+  const start = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    active.current = true;
+    setDragging(true);
+    setPointerY(e.clientY);
+    setHint(null);
+  };
+
+  const move = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!active.current) return;
+    setPointerY(e.clientY);
+    const rect = textRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setHint(e.clientY < rect.top + rect.height / 2 ? "up" : "down");
+  };
+
+  const finish = () => {
+    if (!active.current) return;
+    active.current = false;
+    setDragging(false);
+    setPointerY(null);
+    if (hint) onDrop(hint === "up");
+    setHint(null);
+  };
+
   return (
     <div
-      ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group/media relative rounded-md",
+        "group/media relative rounded-md transition",
         first ? "mb-2" : "mt-2",
-        isDragging && "z-40 shadow-xl ring-1 ring-[var(--accent)]",
+        dragging && "ring-1 ring-[var(--accent)]",
       )}
     >
       <div className="mb-1 flex items-center gap-1.5 text-[10px] text-[var(--dim)]">
         <button
           className="cursor-grab rounded px-1 py-0.5 transition hover:bg-[var(--hover)] hover:text-[var(--muted)]"
-          {...attributes}
-          {...listeners}
-          title="拖动图片层，可放到文字上面或下面"
+          onPointerDown={start}
+          onPointerMove={move}
+          onPointerUp={finish}
+          onPointerCancel={finish}
+          title="按住上下拖，可放到文字上面或下面"
         >
           ⋮⋮ 图片层
         </button>
-        <span className="text-[10px]">({first ? "在文字上方" : "在文字下方"})</span>
+        <span className={cn("text-[10px]", dragging && "text-[var(--accent)]")}>
+          {dragging
+            ? hint === "up"
+              ? "松手放到文字上方"
+              : hint === "down"
+                ? "松手放到文字下方"
+                : "拖动中…"
+            : first
+              ? "（在文字上方）"
+              : "（在文字下方）"}
+        </span>
         <button
           className="ml-auto rounded px-1.5 py-0.5 transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
-          onClick={() => onLayoutChange(!first)}
+          onClick={onToggle}
           title="文字层与图片层交换上下位置"
         >
           {first ? "移到下方" : "移到上方"}
         </button>
       </div>
       {children}
+
+      {/* 拖动时的插入位置指示线 */}
+      {dragging && pointerY !== null && (
+        <div
+          className="pointer-events-none fixed inset-x-0 z-50 flex items-center gap-2 px-6"
+          style={{ top: pointerY - 1 }}
+        >
+          <span className="h-0.5 flex-1 bg-[var(--accent)]" />
+          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] text-[var(--on-accent)]">
+            {hint === "up" ? "放到文字上方" : hint === "down" ? "放到文字下方" : ""}
+          </span>
+          <span className="h-0.5 flex-1 bg-[var(--accent)]" />
+        </div>
+      )}
     </div>
   );
 }
