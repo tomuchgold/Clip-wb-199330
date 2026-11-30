@@ -13,16 +13,24 @@ const DEFAULT_NAME = "clip19933027884";
 /** 编辑区宽度档位：narrow 适中阅读宽度 / wide 宽 / full 铺满窗口 */
 export type EditorWidth = "narrow" | "wide" | "full";
 
+/**
+ * 图文块里文字与图片的上下关系（PS 里两个独立图层，谁都不压谁）：
+ * textFirst = 文字层在上、图片层在下；imageFirst = 反过来。
+ */
+export type LayerOrder = "textFirst" | "imageFirst";
+
 type LayoutStore = {
   sidebarWidth: number;
   compact: boolean;
   editorWidth: EditorWidth;
   /** 顶栏显示名，用户可自己改（比如改成"老王的工作台"） */
   appName: string;
+  layerOrder: LayerOrder;
   setSidebarWidth: (width: number) => void;
   setCompact: (compact: boolean) => void;
   setEditorWidth: (w: EditorWidth) => void;
   setAppName: (name: string) => void;
+  setLayerOrder: (order: LayerOrder) => void;
 };
 
 function clampWidth(w: number): number {
@@ -34,6 +42,7 @@ type Persisted = {
   compact: boolean;
   editorWidth: EditorWidth;
   appName: string;
+  layerOrder: LayerOrder;
 };
 
 function load(): Persisted {
@@ -50,13 +59,20 @@ function load(): Persisted {
         compact: Boolean(parsed.compact),
         editorWidth: ew,
         appName: typeof parsed.appName === "string" && parsed.appName.trim() ? parsed.appName : DEFAULT_NAME,
+        layerOrder: parsed.layerOrder === "imageFirst" ? "imageFirst" : "textFirst",
       };
     }
   } catch {
     // 忽略损坏数据
   }
   // 默认铺满，避免"编辑区太窄"
-  return { sidebarWidth: DEFAULT_WIDTH, compact: false, editorWidth: "full", appName: DEFAULT_NAME };
+  return {
+    sidebarWidth: DEFAULT_WIDTH,
+    compact: false,
+    editorWidth: "full",
+    appName: DEFAULT_NAME,
+    layerOrder: "textFirst",
+  };
 }
 
 function persist(state: Persisted) {
@@ -73,6 +89,7 @@ function snapshot(s: LayoutStore): Persisted {
     compact: s.compact,
     editorWidth: s.editorWidth,
     appName: s.appName,
+    layerOrder: s.layerOrder,
   };
 }
 
@@ -93,6 +110,10 @@ export const useLayoutStore = create<LayoutStore>((set, get) => ({
   setAppName: (name) => {
     const trimmed = name.trim().slice(0, 32);
     set({ appName: trimmed || DEFAULT_NAME });
+    persist(snapshot(get()));
+  },
+  setLayerOrder: (layerOrder) => {
+    set({ layerOrder });
     persist(snapshot(get()));
   },
 }));
