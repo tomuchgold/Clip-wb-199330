@@ -23,7 +23,7 @@ async fn image_data_uri(app_data_dir: &Path, relative: &str) -> AppResult<Option
 pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppResult<String> {
     let mut images = Vec::with_capacity(blocks.len());
     for block in blocks {
-        if block.kind == BlockType::Image {
+        if block.image_path.as_deref().map(|p| !p.is_empty()).unwrap_or(false) {
             images.push(image_data_uri(&ctx.app_data_dir, block.image_path.as_deref().unwrap_or("")).await?);
         } else {
             images.push(None);
@@ -47,6 +47,11 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
                         @match block.kind {
                             BlockType::Text => div class="block text" {
                                 (maud::PreEscaped(render_markdown(block.content_text.as_deref().unwrap_or(""))))
+                                @if let Some(src) = image {
+                                    figure class="block image" {
+                                        img src=(src) alt="剪贴板图片";
+                                    }
+                                }
                             },
                             BlockType::Image => @if let Some(src) = image {
                                 figure class="block image" {
