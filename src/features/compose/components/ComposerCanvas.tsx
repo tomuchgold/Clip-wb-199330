@@ -13,9 +13,11 @@ import BlockView from "./BlockView";
 export default function ComposerCanvas({
   embedded = false,
   compact = false,
+  editorWidth = "full",
 }: {
   embedded?: boolean;
   compact?: boolean;
+  editorWidth?: "narrow" | "wide" | "full";
 }) {
   const {
     currentPageId,
@@ -142,20 +144,28 @@ export default function ComposerCanvas({
     />
   );
 
+  // 编辑区宽度：narrow 适中阅读宽度 / wide 宽 / full 铺满窗口
+  const widthClass =
+    editorWidth === "narrow"
+      ? "max-w-3xl"
+      : editorWidth === "wide"
+        ? "max-w-6xl"
+        : "max-w-none";
+
   return (
     <main
-      className={`flex-1 overflow-y-auto bg-slate-50 ${compact ? "p-4" : "p-8"}`}
+      className={`flex-1 overflow-y-auto bg-slate-50 ${compact ? "px-3 py-3" : "px-6 py-6"}`}
       onPaste={handleCanvasPaste}
       tabIndex={-1}
     >
       <div
-        className={`mx-auto rounded-xl bg-white shadow-sm ${
-          compact ? "max-w-none p-6" : "max-w-3xl p-10"
+        className={`mx-auto rounded-xl bg-white shadow-sm ${widthClass} ${
+          compact ? "p-6" : "p-8 md:p-10"
         }`}
       >
         <div
           className={`flex items-center justify-between border-b border-slate-200 ${
-            compact ? "mb-4 pb-2" : "mb-8 pb-4"
+            compact ? "mb-4 pb-2" : "mb-6 pb-4"
           }`}
         >
           <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
