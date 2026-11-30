@@ -68,15 +68,26 @@ export default function BlockView({
         </button>
       </div>
       {block.type === "text" && (
-        <TextBlock
-          blockId={block.id}
-          text={block.contentText}
-          onCommit={(value) => void updateText(block.id, value)}
-          onNewBlock={() => onNewBlock?.(block.id)}
-          onMoveFocus={(dir) => onMoveFocus?.(block.id, dir)}
-          onDeleteEmpty={() => void deleteBlock(block.id)}
-          onPaste={onPaste}
-        />
+        <>
+          <TextBlock
+            blockId={block.id}
+            text={block.contentText}
+            onCommit={(value) => void updateText(block.id, value)}
+            onNewBlock={() => onNewBlock?.(block.id)}
+            onMoveFocus={(dir) => onMoveFocus?.(block.id, dir)}
+            onDeleteEmpty={() => void deleteBlock(block.id)}
+            onPaste={onPaste}
+          />
+          {block.imagePath && (
+            <div className="mt-2">
+              <ImageBlock
+                path={block.imagePath}
+                blockId={block.id}
+                onCropped={() => void refreshBlocks(block.pageId)}
+              />
+            </div>
+          )}
+        </>
       )}
       {block.type === "image" && (
         <ImageBlock
