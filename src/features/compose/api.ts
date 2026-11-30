@@ -3,6 +3,7 @@ import type { Block, BlockType, Page } from "./types";
 
 export const composeApi = {
   listPages: () => cmd<Page[]>("page_list"),
+  usedItemIds: () => cmd<number[]>("used_item_ids"),
   createPage: (title: string) => cmd<Page>("page_create", { title }),
   renamePage: (id: number, title: string) => cmd<void>("page_rename", { id, title }),
   deletePage: (id: number) => cmd<void>("page_delete", { id }),
@@ -15,6 +16,8 @@ export const composeApi = {
   ) => cmd<Block>("block_create", { pageId, kind, contentText, imagePath }),
   updateText: (id: number, text: string) => cmd<void>("block_update_text", { id, text }),
   deleteBlock: (id: number) => cmd<void>("block_delete", { id }),
+  mergeBlocks: (pageId: number, ids: number[]) =>
+    cmd<Block>("block_merge", { pageId, ids }),
   reorder: (pageId: number, blockId: number, newIndex: number) =>
     cmd<Block[]>("block_reorder", { pageId, blockId, newIndex }),
 };
