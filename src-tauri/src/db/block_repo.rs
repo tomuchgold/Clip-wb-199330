@@ -18,6 +18,7 @@ pub trait BlockRepository: Send + Sync {
     async fn get(&self, id: i64) -> AppResult<Option<Block>>;
     async fn insert(&self, new: &NewBlock, now: i64) -> AppResult<Block>;
     async fn update_text(&self, id: i64, text: &str, now: i64) -> AppResult<bool>;
+    async fn update_image_path(&self, id: i64, image_path: &str, now: i64) -> AppResult<bool>;
     async fn delete(&self, id: i64) -> AppResult<bool>;
     async fn update_sort_keys(&self, updates: &[(i64, f64)]) -> AppResult<()>;
     async fn next_sort_key(&self, page_id: i64) -> AppResult<f64>;
@@ -64,6 +65,17 @@ impl BlockRepository for SqliteBlockRepository {
     async fn update_text(&self, id: i64, text: &str, now: i64) -> AppResult<bool> {
         let rows = sqlx::query("UPDATE blocks SET content_text = ?, updated_at = ? WHERE id = ?")
             .bind(text)
+            .bind(now)
+            .bind(id)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(rows > 0)
+    }
+
+    async fn update_image_path(&self, id: i64, image_path: &str, now: i64) -> AppResult<bool> {
+        let rows = sqlx::query("UPDATE blocks SET image_path = ?, updated_at = ? WHERE id = ?")
+            .bind(image_path)
             .bind(now)
             .bind(id)
             .execute(&self.pool)
