@@ -110,6 +110,7 @@ pub fn run() {
             commands::bridge::bridge_insert_item_as_block,
             commands::bridge::bridge_insert_item_at,
             commands::bridge::bridge_paste_clipboard_as_block,
+            commands::bridge::bridge_crop_block_image,
             commands::bridge::bridge_export_html,
             commands::bridge::bridge_export_pdf,
             commands::bridge::bridge_copy_page_to_clipboard,
