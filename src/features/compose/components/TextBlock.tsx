@@ -14,6 +14,9 @@ export default function TextBlock({
   onNewBlock,
   onMoveFocus,
   onDeleteEmpty,
+  forceSource = false,
+  collapsed = false,
+  onExpand,
 }: {
   text: string | null;
   blockId: number;
@@ -21,6 +24,11 @@ export default function TextBlock({
   onNewBlock?: () => void;
   onMoveFocus?: (dir: -1 | 1) => void;
   onDeleteEmpty?: () => void;
+  /** 顶栏「源码」按钮打开时，始终显示编辑框 */
+  forceSource?: boolean;
+  /** 折叠：只露 5 行，超出部分渐隐 */
+  collapsed?: boolean;
+  onExpand?: () => void;
 }) {
   const [value, setValue] = useState(text ?? "");
   const [editing, setEditing] = useState(false);
@@ -42,7 +50,7 @@ export default function TextBlock({
 
   // 进入编辑态：自动聚焦，光标放到末尾；占位空格自动清掉
   useEffect(() => {
-    if (!editing) return;
+    if (!editing || forceSource) return;
     const el = ref.current;
     if (!el) return;
     if (!value.trim()) setValue("");
@@ -50,7 +58,7 @@ export default function TextBlock({
     const end = el.value.length;
     el.setSelectionRange(end, end);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing]);
+  }, [editing, forceSource]);
 
   const commit = () => {
     const prev = text ?? "";
@@ -62,22 +70,37 @@ export default function TextBlock({
     }
   };
 
-  if (!editing) {
+  if (!editing && !forceSource) {
     const empty = !value.trim();
     return (
-      <div
-        onClick={() => setEditing(true)}
-        title="点一下编辑，Markdown 即时渲染"
-        className={`cursor-text rounded-md border border-transparent px-2 py-2 transition hover:border-[var(--line)] hover:bg-[var(--panel2)] ${
-          empty
-            ? "text-sm text-[var(--dim)]"
-            : "md-preview text-[15px] leading-8 text-[var(--text)]"
-        }`}
-      >
-        {empty ? (
-          <span>点这里开始写 · 支持 # 标题 / - 列表 / &gt; 引用 / **粗体**</span>
-        ) : (
-          <div dangerouslySetInnerHTML={{ __html: markdownToHtml(value) }} />
+      <div className="relative">
+        <div
+          onClick={() => {
+            if (collapsed) {
+              onExpand?.();
+              return;
+            }
+            setEditing(true);
+          }}
+          title={collapsed ? "点一下展开" : "点一下编辑，Markdown 即时渲染"}
+          className={`cursor-text rounded-md border border-transparent px-2 py-2 transition hover:border-[var(--line)] hover:bg-[var(--panel2)] ${
+            empty
+              ? "text-sm text-[var(--dim)]"
+              : "md-preview text-[15px] leading-8 text-[var(--text)]"
+          } ${collapsed ? "max-h-44 overflow-hidden" : ""}`}
+        >
+          {empty ? (
+            <span>点这里开始写 · 支持 # 标题 / - 列表 / &gt; 引用 / **粗体**</span>
+          ) : (
+            <div dangerouslySetInnerHTML={{ __html: markdownToHtml(value) }} />
+          )}
+        </div>
+        {collapsed && !empty && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-14 items-end justify-center bg-gradient-to-t from-[var(--panel)] via-[var(--panel)] to-transparent pb-1">
+            <span className="rounded-full border border-[var(--line)] bg-[var(--panel)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
+              已折叠 · 5 行
+            </span>
+          </div>
         )}
       </div>
     );
@@ -88,11 +111,13 @@ export default function TextBlock({
       ref={ref}
       data-block-id={blockId}
       value={value}
+      autoFocus={false}
       onChange={(e) => setValue(e.target.value)}
       onBlur={() => {
         setEditing(false);
         commit();
       }}
+      onFocus={() => setEditing(true)}
       onKeyDown={(e) => {
         // Ctrl+Enter：在当前块后插一个新块
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
