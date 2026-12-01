@@ -1,3 +1,4 @@
+use super::export::docx::DocxExporter;
 use super::export::html::{render as render_html, HtmlExporter};
 use super::export::pdf::PdfExporter;
 use super::export::{ExportContext, Exporter};
@@ -378,6 +379,15 @@ impl BridgeService {
         Ok(output.to_string_lossy().to_string())
     }
 
+    pub async fn export_docx(&self, page_id: i64, output: &Path) -> AppResult<String> {
+        let page = self.page(page_id).await?;
+        let blocks = self.list_blocks(page_id).await?;
+        DocxExporter
+            .export(&page, &blocks, output, &self.ctx())
+            .await?;
+        Ok(output.to_string_lossy().to_string())
+    }
+
     pub async fn export_pdf(&self, page_id: i64, output: &Path) -> AppResult<String> {
         let page = self.page(page_id).await?;
         let blocks = self.list_blocks(page_id).await?;
@@ -558,6 +568,17 @@ fn html_to_markdown(fragment: &str) -> (String, Option<(String, String)>) {
     let mut rest = fragment;
 
     while let Some(lt) = rest.find('<') {
+        // 表格整块处理：转成 Markdown 表格（含分隔行），避免逐标签拼坏
+        if rest[lt..].starts_with("<table") {
+            if let Some(end_rel) = rest[lt..].find("</table>") {
+                let end = lt + end_rel + "</table>".len();
+                out.push_str("\n");
+                out.push_str(&html_table_to_markdown(&rest[lt..end]));
+                out.push_str("\n");
+                rest = &rest[end..];
+                continue;
+            }
+        }
         let text = &rest[..lt];
         if !text.trim().is_empty() {
             out.push_str(&unescape_html(text));
@@ -584,6 +605,44 @@ fn html_to_markdown(fragment: &str) -> (String, Option<(String, String)>) {
             "li" if !closing => out.push_str("\n- "),
             "blockquote" if !closing => out.push_str("\n> "),
             "strong" => out.push_str("**"),
+            "em" => out.push_str("*"),
+            "u" => out.push_str("__"),
+            "s" | "del" => out.push_str("~~"),
+            "mark" => out.push_str("=="),
+            "span" if !closing => {
+                // 样式段：把 style 里的 font-size / color / font-family 还原成 {…}…{/}
+                if let Some(style) = attr_value(&tag, "style") {
+                    let mut spec = Vec::new();
+                    for decl in style.split(';') {
+                        let decl = decl.trim();
+                        if let Some(v) = decl.strip_prefix("font-size:") {
+                            if let Ok(px) = v.trim_end_matches("px").parse::<f64>() {
+                                spec.push(format!("size:{}", px));
+                            }
+                        } else if let Some(v) = decl.strip_prefix("color:") {
+                            spec.push(format!("color:{}", v.trim()));
+                        } else if let Some(v) = decl.strip_prefix("font-family:") {
+                            let f = v.trim().trim_matches('\'');
+                            spec.push(format!("font:{}", f));
+                        }
+                    }
+                    if !spec.is_empty() {
+                        out.push('{');
+                        out.push_str(&spec.join(";"));
+                        out.push('}');
+                    }
+                }
+            }
+            "span" if closing => {
+                if out.contains('{') {
+                    // 只在最近一个样式段之后闭合，避免误伤普通花括号文本
+                    if let Some(pos) = out.rfind('{') {
+                        if !out[pos..].contains('}') {
+                            out.push_str("{/}");
+                        }
+                    }
+                }
+            }
             "br" => out.push('\n'),
             "img" if !closing => {
                 if media.is_none() {
@@ -614,6 +673,77 @@ fn html_to_markdown(fragment: &str) -> (String, Option<(String, String)>) {
         .join("\n");
     let trimmed = cleaned.trim_matches('\n').trim().to_string();
     (trimmed, media)
+}
+
+/// 把 HTML 表格整块还原成 Markdown 表格（含 --- 分隔行）。
+fn html_table_to_markdown(table: &str) -> String {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut rest = table;
+    while let Some(tr_pos) = rest.find("<tr") {
+        let after_open = &rest[tr_pos..];
+        let gt = match after_open.find('>') {
+            Some(p) => p,
+            None => break,
+        };
+        let tr_end = match after_open.find("</tr>") {
+            Some(p) => p,
+            None => break,
+        };
+        let row_html = &after_open[gt + 1..tr_end];
+        let mut cells = Vec::new();
+        let mut cell_rest = row_html;
+        while let Some(td_pos) = cell_rest.find(|c| c == '<') {
+            let frag = &cell_rest[td_pos..];
+            let name = if frag.starts_with("<th") {
+                "th"
+            } else if frag.starts_with("<td") {
+                "td"
+            } else {
+                cell_rest = &frag[1..];
+                continue;
+            };
+            let open_gt = match frag.find('>') {
+                Some(p) => p,
+                None => break,
+            };
+            let close = format!("</{}>", name);
+            let close_pos = match frag.find(&close) {
+                Some(p) => p,
+                None => break,
+            };
+            let inner = &frag[open_gt + 1..close_pos];
+            cells.push(unescape_html(&strip_tags(inner)).trim().to_string());
+            cell_rest = &frag[close_pos + close.len()..];
+        }
+        rows.push(cells);
+        rest = &after_open[tr_end + "</tr>".len()..];
+    }
+    if rows.is_empty() {
+        return String::new();
+    }
+    let cols = rows.iter().map(|r| r.len()).max().unwrap_or(0);
+    let mut out = String::new();
+    for (i, row) in rows.iter().enumerate() {
+        let mut cells: Vec<String> = row.clone();
+        while cells.len() < cols {
+            cells.push(String::new());
+        }
+        out.push_str("|");
+        for cell in cells {
+            out.push(' ');
+            out.push_str(&cell);
+            out.push_str(" |");
+        }
+        out.push('\n');
+        if i == 0 {
+            out.push('|');
+            for _ in 0..cols {
+                out.push_str(" --- |");
+            }
+            out.push('\n');
+        }
+    }
+    out.trim_end_matches('\n').to_string()
 }
 
 /// 从标签字符串里取属性值。
@@ -682,5 +812,18 @@ mod import_tests {
     #[test]
     fn reads_title() {
         assert_eq!(extract_tag_text(DOC, "h1").as_deref(), Some("周报"));
+    }
+
+    #[test]
+    fn roundtrip_rich_text_and_table() {
+        let doc = r#"<div class="block text"><h2>标题</h2><p>这是<strong>粗</strong><em>斜</em><u>下划线</u><s>删除线</s></p><p><span style="font-size:24px;color:#e11d48;font-family:'楷体'">红色大字</span></p><table class="md-table"><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></div>"#;
+        let (md, media) = html_to_markdown(doc);
+        assert!(md.contains("## 标题"), "{md}");
+        assert!(md.contains("**粗**") && md.contains("*斜*"), "{md}");
+        assert!(md.contains("__下划线__") && md.contains("~~删除线~~"), "{md}");
+        assert!(md.contains("size:24") && md.contains("color:#e11d48"), "{md}");
+        assert!(md.contains("| --- | --- |"), "表格分隔行: {md}");
+        assert!(md.contains("| A") && md.contains("| 1"), "{md}");
+        assert!(media.is_none());
     }
 }
