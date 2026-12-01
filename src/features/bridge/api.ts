@@ -22,6 +22,8 @@ export const bridgeApi = {
     cmd<string>("bridge_export_html", { pageId, outputPath }),
   exportPdf: (pageId: number, outputPath: string) =>
     cmd<string>("bridge_export_pdf", { pageId, outputPath }),
+  exportDocx: (pageId: number, outputPath: string) =>
+    cmd<string>("bridge_export_docx", { pageId, outputPath }),
   copyPageToClipboard: (pageId: number) =>
     cmd<void>("bridge_copy_page_to_clipboard", { pageId }),
 };
