@@ -7,13 +7,17 @@ import type { Block, Page } from "./types";
 const LAST_PAGE_KEY = "ui.lastPageId";
 let restoredOnce = false;
 
-export type TemplateKey = "heading" | "subheading" | "list" | "quote" | "code";
+export type TemplateKey = "heading" | "subheading" | "list" | "quote" | "code" | "table";
 export const TEMPLATES: Record<TemplateKey, { label: string; content: string }> = {
   heading: { label: "标题", content: "# 标题" },
   subheading: { label: "小标题", content: "## 小标题" },
   list: { label: "清单", content: "- 项目一\n- 项目二" },
   quote: { label: "引用", content: "> 引用内容" },
   code: { label: "代码块", content: "```\n代码\n```" },
+  table: {
+    label: "表格",
+    content: "| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |",
+  },
 };
 
 type ComposeStore = {
@@ -166,7 +170,14 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
     const pageId = get().currentPageId;
     if (!pageId) return null;
     try {
+      const blocks = get().blocks;
+      const focus = get().focusBlockId;
       const created = await composeApi.createBlock(pageId, "text", TEMPLATES[template].content, null);
+      // 和分隔线一致：默认落在当前编辑块的下方
+      const idx = blocks.findIndex((b) => b.id === focus);
+      if (idx >= 0) {
+        await composeApi.reorder(pageId, created.id, idx + 1);
+      }
       await get().refreshBlocks(pageId);
       return created.id;
     } catch (error) {
