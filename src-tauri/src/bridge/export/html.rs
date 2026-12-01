@@ -95,6 +95,22 @@ async fn media_data_uri(app_data_dir: &Path, relative: &str) -> AppResult<Option
     )))
 }
 
+/// 自由层图片的绝对定位样式；与前端 FreeLayerImage 的坐标 / 层级规则一致。
+fn free_layer_style(block: &Block) -> String {
+    let w = if block.pos_w > 0.0 {
+        format!("width:{:.0}px;", block.pos_w)
+    } else {
+        String::new()
+    };
+    format!(
+        "position:absolute;left:{:.0}px;top:{:.0}px;{}z-index:{};",
+        block.pos_x,
+        block.pos_y,
+        w,
+        block.pos_z + 10
+    )
+}
+
 /// 把页面序列化为内嵌图片的完整 HTML 文档。
 pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppResult<String> {
     let mut images = Vec::with_capacity(blocks.len());
@@ -108,6 +124,32 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
         }
     }
 
+    // 自由层图片单独输出为绝对定位元素；其余块保持流式排版。
+    let mut flow_blocks: Vec<&Block> = Vec::new();
+    let mut flow_images: Vec<&Option<String>> = Vec::new();
+    let mut free_blocks: Vec<&Block> = Vec::new();
+    let mut free_images: Vec<&Option<String>> = Vec::new();
+    for (block, image) in blocks.iter().zip(images.iter()) {
+        if block.free_layer != 0 && !is_audio_path(block.image_path.as_deref()) {
+            free_blocks.push(block);
+            free_images.push(image);
+        } else {
+            flow_blocks.push(block);
+            flow_images.push(image);
+        }
+    }
+
+    // 绝对定位不撑高容器，给页面留够高度，避免自由图片被裁掉
+    let page_min_height = free_blocks
+        .iter()
+        .map(|b| b.pos_y + 420.0)
+        .fold(0.0_f64, f64::max);
+    let page_style = if page_min_height > 0.0 {
+        format!("min-height:{:.0}px;", page_min_height + 80.0)
+    } else {
+        String::new()
+    };
+
     let title = &page.title;
     let markup = html! {
         (DOCTYPE);
@@ -119,9 +161,9 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
                 style { (include_str!("templates/export.css")) }
             }
             body {
-                main class="page" {
+                main class="page" style=(page_style) {
                     h1 { (title) };
-                    @for (block, image) in blocks.iter().zip(images.iter()) {
+                    @for (block, image) in flow_blocks.iter().zip(flow_images.iter()) {
                         @match block.kind {
                             BlockType::Text => div class="block text" {
                                 (maud::PreEscaped(render_markdown(block.content_text.as_deref().unwrap_or(""))))
@@ -151,6 +193,17 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
                                 }
                             },
                             BlockType::Divider => hr class="block divider";
+                        }
+                    }
+                    @for (block, image) in free_blocks.iter().zip(free_images.iter()) {
+                        @if let Some(src) = image {
+                            div class="free-image" style=(free_layer_style(block))
+                                data-x=(block.pos_x) data-y=(block.pos_y)
+                                data-w=(block.pos_w) data-z=(block.pos_z) {
+                                img src=(src) alt="自由层图片";
+                            }
+                        } @else if block.image_path.is_some() {
+                            p class="block note" { "（自由层图片过大，未内嵌）" }
                         }
                     }
                 }
@@ -393,10 +446,49 @@ fn table_cells(line: &str) -> Vec<String> {
     t.split('|').map(|c| c.trim().to_string()).collect()
 }
 
+/// TSV 表格：至少两行、且至少两行含制表符才认，避免误判普通缩进文本。
+fn is_tsv_table(text: &str) -> bool {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines.len() >= 2 && lines.iter().filter(|l| l.contains('\t')).count() >= 2
+}
+
+/// TSV → 真表格；前端 TsvTableEditor 编辑的就是这个格式。
+fn render_tsv_table(text: &str) -> String {
+    let rows: Vec<Vec<String>> = text
+        .lines()
+        .map(|line| line.split('\t').map(|c| c.to_string()).collect())
+        .collect();
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("<table class=\"md-table tsv-table\"><thead><tr>");
+    for c in &rows[0] {
+        out.push_str("<th>");
+        out.push_str(&inline_md(c));
+        out.push_str("</th>");
+    }
+    out.push_str("</tr></thead><tbody>");
+    for row in rows.iter().skip(1) {
+        out.push_str("<tr>");
+        for c in row {
+            out.push_str("<td>");
+            out.push_str(&inline_md(c));
+            out.push_str("</td>");
+        }
+        out.push_str("</tr>");
+    }
+    out.push_str("</tbody></table>");
+    out
+}
+
 /// 把文本块内的轻量 Markdown 标记渲染为 HTML 片段。
 fn render_markdown(text: &str) -> String {
     if text.trim().is_empty() {
         return String::new();
+    }
+    // TSV 表格整块优先，不再逐行解析 Markdown
+    if is_tsv_table(text) {
+        return render_tsv_table(text);
     }
     let mut out = String::new();
     let lines: Vec<&str> = text.lines().collect();
@@ -529,6 +621,32 @@ fn is_audio_path(path: Option<&str>) -> bool {
 #[cfg(test)]
 mod export_tests {
     use super::*;
+    use crate::compose::types::BlockType;
+
+    #[test]
+    fn free_layer_style_keeps_coords_and_z() {
+        let block = Block {
+            id: 1,
+            page_id: 1,
+            kind: BlockType::Image,
+            content_text: None,
+            image_path: Some("assets/blocks/x.png".into()),
+            sort_key: 1000.0,
+            free_layer: 1,
+            pos_x: 120.0,
+            pos_y: 80.0,
+            pos_w: 360.0,
+            pos_z: -3,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let style = free_layer_style(&block);
+        assert!(style.contains("left:120px"), "{style}");
+        assert!(style.contains("top:80px"), "{style}");
+        assert!(style.contains("width:360px"), "{style}");
+        // 流层 z-index=0，自由层统一 +10：-3 → 7，仍在文字下面
+        assert!(style.contains("z-index:7"), "{style}");
+    }
 
     #[test]
     fn inline_markers() {
@@ -556,6 +674,15 @@ mod export_tests {
         assert!(h.contains("<table"), "{h}");
         assert!(h.contains("<th>A</th>"), "{h}");
         assert!(h.contains("<strong>2</strong>"), "{h}");
+    }
+
+    #[test]
+    fn tsv_table_block() {
+        let h = render_markdown("\t列A\t列B\n行1\t内容1\t**粗2**");
+        assert!(h.contains("tsv-table"), "{h}");
+        assert!(h.contains("<th>列A</th>") && h.contains("<th>列B</th>"), "{h}");
+        assert!(h.contains("<td>内容1</td>"), "{h}");
+        assert!(h.contains("<strong>粗2</strong>"), "{h}");
     }
 
     /// 超过 5MB 的噪点图必须能被压到 5MB 以内（最坏情况）。
