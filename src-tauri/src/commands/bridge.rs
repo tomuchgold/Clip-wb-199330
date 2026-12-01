@@ -82,6 +82,17 @@ pub async fn bridge_export_pdf(
 }
 
 #[tauri::command]
+pub async fn bridge_export_docx(
+    page_id: i64,
+    output_path: String,
+    state: State<'_, AppState>,
+) -> AppResult<String> {
+    BridgeService::new(state.pool.clone(), state.app_data_dir.clone())
+        .export_docx(page_id, std::path::Path::new(&output_path))
+        .await
+}
+
+#[tauri::command]
 pub async fn bridge_copy_page_as_rich_text(
     page_id: i64,
     state: State<'_, AppState>,
