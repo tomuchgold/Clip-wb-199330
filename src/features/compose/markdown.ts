@@ -1,7 +1,9 @@
 /**
- * 轻量 Markdown → HTML，规则与后端导出器（bridge/export/html.rs）保持一致：
- * #/##/### 标题、- 列表、> 引用、``` 代码块、**粗体**、`行内代码`、[文字](链接)。
- * 先转义再拼标签，避免块内容里的尖括号破坏结构。
+ * 轻量 Markdown → HTML。前端预览与后端导出（bridge/export/html.rs）规则保持一致。
+ *
+ * 行内：粗体 **、斜体 *、下划线 __、删除线 ~~、高亮 ==、行内代码 `、链接 []
+ * 样式：{size:24;color:#e11d48;font:楷体}文字{/}（选区工具栏生成，可嵌套其他行内标记）
+ * 块级：#/##/### 标题、- 列表、> 引用、``` 代码块、| 表格 |
  */
 function escapeHtml(s: string): string {
   return s
@@ -11,16 +13,87 @@ function escapeHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/** 行内规则：粗体 / 行内代码 / 链接 */
+const STYLE_KEYS = ["size", "color", "font"] as const;
+
+/** 解析 {size:..;color:..;font:..}，非法值一律丢弃，避免样式注入 */
+function parseStyleSpec(spec: string): { css: string; ok: boolean } {
+  const parts = spec
+    .split(";")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!parts.length) return { css: "", ok: false };
+  const css: string[] = [];
+  let recognized = 0;
+  for (const part of parts) {
+    const idx = part.indexOf(":");
+    if (idx < 0) continue;
+    const key = part.slice(0, idx).trim();
+    const value = part.slice(idx + 1).trim();
+    if (!(STYLE_KEYS as readonly string[]).includes(key)) continue;
+    recognized += 1;
+    if (key === "size") {
+      const n = Number(value);
+      if (Number.isFinite(n) && n >= 8 && n <= 96) css.push(`font-size:${n}px`);
+    } else if (key === "color") {
+      if (/^#[0-9a-fA-F]{3,8}$/.test(value)) css.push(`color:${value}`);
+    } else if (key === "font") {
+      // 已在 escapeHtml 中转义过引号，这里只留安全的字体名字符
+      const safe = value.replace(/[{}<>]/g, "").slice(0, 60);
+      if (safe) css.push(`font-family:'${safe}'`);
+    }
+  }
+  return { css: css.join(";"), ok: recognized > 0 && css.length > 0 };
+}
+
+/** 行内规则。输入为原始文本，先转义再做受控替换。 */
 function inline(s: string): string {
   let out = escapeHtml(s);
-  out = out.replace(/`([^`]+)`/g, '<code class="md-code">$1</code>');
+
+  // 行内代码先占位，避免内部标记被后续规则处理
+  const codes: string[] = [];
+  out = out.replace(/`([^`\n]+)`/g, (_all, code: string) => {
+    codes.push(`<code class="md-code">${code}</code>`);
+    return `\u0000C${codes.length - 1}\u0000`;
+  });
+
+  // 自定义样式段：{size:24;color:#f00}文字{/}
+  out = out.replace(/\{([^{}]*)\}([\s\S]*?)\{\/\}/g, (all, spec: string, body: string) => {
+    const { css, ok } = parseStyleSpec(spec);
+    return ok ? `<span style="${css}">${body}</span>` : all;
+  });
+
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+  out = out.replace(/__([^_]+)__/g, "<u>$1</u>");
+  out = out.replace(/~~([^~]+)~~/g, "<s>$1</s>");
+  out = out.replace(/==([^=]+)==/g, "<mark>$1</mark>");
   out = out.replace(
     /\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
     '<a href="$2" target="_blank" rel="noreferrer">$1</a>',
   );
+
+  // 还原代码占位
+  out = out.replace(/\u0000C(\d+)\u0000/g, (_all, i: string) => codes[Number(i)] ?? "");
   return out;
+}
+
+function isTableSep(line: string): boolean {
+  const cells = line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim());
+  return cells.length > 0 && cells.every((c) => /^:?-{3,}:?$/.test(c));
+}
+
+function tableCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim());
 }
 
 export function markdownToHtml(text: string): string {
@@ -42,6 +115,30 @@ export function markdownToHtml(text: string): string {
       }
       if (i < lines.length) i += 1;
       out.push(`<pre><code>${escapeHtml(code.join("\n"))}</code></pre>`);
+      continue;
+    }
+
+    // 表格：| a | b | / | --- | --- | / | 1 | 2 |
+    if (
+      t.startsWith("|") &&
+      i + 1 < lines.length &&
+      lines[i + 1].trim().startsWith("|") &&
+      isTableSep(lines[i + 1])
+    ) {
+      const head = tableCells(t);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(tableCells(lines[i]));
+        i += 1;
+      }
+      out.push(
+        `<table class="md-table"><thead><tr>${head
+          .map((c) => `<th>${inline(c)}</th>`)
+          .join("")}</tr></thead><tbody>${rows
+          .map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`)
+          .join("")}</tbody></table>`,
+      );
       continue;
     }
 
