@@ -16,6 +16,13 @@ h1 { font-size: 32px; margin: 0 0 32px; padding-bottom: 16px; border-bottom: 2px
   border-radius: 8px; overflow-x: auto; white-space: pre-wrap; font-size: 14px; }
 .text code { font-family: "SFMono-Regular", Consolas, monospace; }
 .text strong { font-weight: 700; }
+.text em { font-style: italic; }
+.text s { text-decoration: line-through; color: var(--muted, #64748b); }
+.text u { text-decoration: underline; text-underline-offset: 3px; }
+.text mark { background: #fef08a; color: inherit; padding: 0 2px; border-radius: 2px; }
+.text table.md-table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 15px; }
+.text table.md-table th, .text table.md-table td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
+.text table.md-table th { background: #f1f5f9; font-weight: 600; }
 .image { margin: 0; }
 .image img { max-width: 100%; height: auto; border-radius: 8px; }
 .divider { border: 0; border-top: 1px solid #cbd5e1; margin: 40px 0; }
