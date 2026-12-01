@@ -16,7 +16,8 @@ export const TEMPLATES: Record<TemplateKey, { label: string; content: string }> 
   code: { label: "代码块", content: "```\n代码\n```" },
   table: {
     label: "表格",
-    content: "| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |",
+    // TSV：渲染成可点格子的真表格，也能直接粘贴 Excel 数据
+    content: "\t列 1\t列 2\t列 3\n行 1\t\t\t\n行 2\t\t\t",
   },
 };
 
