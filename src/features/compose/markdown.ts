@@ -96,9 +96,43 @@ function tableCells(line: string): string[] {
     .map((c) => c.trim());
 }
 
+/**
+ * TSV 表格：制表符分列、换行分行。
+ * 两行以上、且至少两行含制表符才认，避免把普通缩进文本误判成表格。
+ * 这样从 Excel / WPS 直接粘贴，或点工具栏「表格」生成的模板，都是真表格。
+ */
+export function isTsvTable(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const lines = text.split("\n").filter((l) => l.trim().length > 0);
+  if (lines.length < 2) return false;
+  return lines.filter((l) => l.includes("\t")).length >= 2;
+}
+
+export function parseTsv(text: string): string[][] {
+  return (text ?? "").split("\n").map((line) => line.split("\t"));
+}
+
+export function stringifyTsv(rows: string[][]): string {
+  return rows.map((row) => row.join("\t")).join("\n");
+}
+
+export function tsvTableToHtml(text: string): string {
+  const rows = parseTsv(text);
+  if (!rows.length) return "";
+  const head = rows[0];
+  const body = rows.slice(1);
+  return `<table class="md-table tsv-table"><thead><tr>${head
+    .map((c) => `<th>${inline(c)}</th>`)
+    .join("")}</tr></thead><tbody>${body
+    .map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`)
+    .join("")}</tbody></table>`;
+}
+
 export function markdownToHtml(text: string): string {
   const src = text ?? "";
   if (!src.trim()) return "";
+  // TSV 表格优先：整块内容就是表格，不再走逐行 Markdown 解析
+  if (isTsvTable(src)) return tsvTableToHtml(src);
   const lines = src.split("\n");
   const out: string[] = [];
   let i = 0;
