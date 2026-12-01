@@ -80,5 +80,17 @@ mod tests {
             .unwrap();
         assert_eq!(block.kind, BlockType::Text);
         assert_eq!(blocks.list_by_page(page.id).await.unwrap().len(), 1);
+
+        // 自由排版字段能正确落库并读回
+        assert!(blocks
+            .update_free_layout(block.id, true, 120.0, 80.0, 360.0, -3, now_ms())
+            .await
+            .unwrap());
+        let saved = blocks.get(block.id).await.unwrap().unwrap();
+        assert_eq!(saved.free_layer, 1);
+        assert_eq!(saved.pos_x, 120.0);
+        assert_eq!(saved.pos_y, 80.0);
+        assert_eq!(saved.pos_w, 360.0);
+        assert_eq!(saved.pos_z, -3);
     }
 }
