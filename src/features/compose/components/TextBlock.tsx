@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { markdownToHtml } from "../markdown";
+import { isTsvTable, markdownToHtml } from "../markdown";
 import { useComposeStore } from "../store";
+import TsvTableEditor from "./TsvTableEditor";
 
 /** 常用色板：够用且不依赖系统取色器（Tauri WebView 未必实现） */
 const COLORS = [
@@ -51,6 +52,8 @@ export default function TextBlock({
   const [sel, setSel] = useState<{ s: number; e: number }>({ s: 0, e: 0 });
   const [menu, setMenu] = useState<null | "size" | "color" | "font">(null);
   const [style, setStyle] = useState<StylePatch>({ size: "16", color: "#0f172a", font: "" });
+  /** TSV 表格块：默认显示真表格，点「源码」才回到文本编辑 */
+  const [tableSource, setTableSource] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const pendingEditId = useComposeStore((s) => s.pendingEditId);
   const requestEdit = useComposeStore((s) => s.requestEdit);
@@ -134,7 +137,8 @@ export default function TextBlock({
     if (!el) return;
     const { s } = sel;
     const before = s > 0 && value[s - 1] !== "\n" ? "\n" : "";
-    const template = `${before}| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |`;
+    // TSV 模板：插入后回到渲染态就是可点格子的真表格
+    const template = `${before}\t列 1\t列 2\t列 3\n行 1\t\t\t\n行 2\t\t\t`;
     const next = value.slice(0, s) + template + value.slice(s);
     setValue(next);
     setMenu(null);
@@ -150,6 +154,7 @@ export default function TextBlock({
 
   const commit = () => {
     const prev = text ?? "";
+    setTableSource(false);
     if (value !== prev && value.trim()) {
       onCommit(value);
     } else if (value !== prev) {
@@ -159,6 +164,22 @@ export default function TextBlock({
   };
 
   if (!editing && !forceSource) {
+    // TSV 表格：点格子直接编辑，不再是记语法的 Markdown 管道表格
+    if (isTsvTable(value) && !tableSource) {
+      return (
+        <TsvTableEditor
+          text={value}
+          onCommit={(next) => {
+            setValue(next);
+            onCommit(next);
+          }}
+          onEditSource={() => {
+            setTableSource(true);
+            setEditing(true);
+          }}
+        />
+      );
+    }
     const empty = !value.trim();
     return (
       <div className="relative">
