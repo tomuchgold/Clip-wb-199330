@@ -15,6 +15,14 @@ export const composeApi = {
     imagePath: string | null = null,
   ) => cmd<Block>("block_create", { pageId, kind, contentText, imagePath }),
   updateText: (id: number, text: string) => cmd<void>("block_update_text", { id, text }),
+  setFreeLayout: (
+    id: number,
+    free: boolean,
+    x: number,
+    y: number,
+    w: number,
+    z: number,
+  ) => cmd<void>("block_set_free_layout", { id, free, x, y, w, z }),
   deleteBlock: (id: number) => cmd<void>("block_delete", { id }),
   mergeBlocks: (pageId: number, ids: number[]) =>
     cmd<Block>("block_merge", { pageId, ids }),
