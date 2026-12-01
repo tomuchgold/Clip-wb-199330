@@ -91,6 +91,25 @@ pub async fn block_update_text(
     Ok(())
 }
 
+/// 图片自由排版：改绝对坐标 / 宽度 / 层级；free=false 回到流式。
+#[tauri::command]
+pub async fn block_set_free_layout(
+    app: AppHandle,
+    id: i64,
+    free: bool,
+    x: f64,
+    y: f64,
+    w: f64,
+    z: i64,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    ComposeService::new(state.pool.clone())
+        .update_free_layout(id, free, x, y, w, z)
+        .await?;
+    app.emit(COMPOSE_CHANGED, ())?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn block_delete(
     app: AppHandle,
