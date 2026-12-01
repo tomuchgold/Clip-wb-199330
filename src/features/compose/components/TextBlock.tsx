@@ -2,10 +2,28 @@ import { useEffect, useRef, useState } from "react";
 import { markdownToHtml } from "../markdown";
 import { useComposeStore } from "../store";
 
+/** 常用色板：够用且不依赖系统取色器（Tauri WebView 未必实现） */
+const COLORS = [
+  "#0f172a", "#475569", "#e11d48", "#ea580c", "#ca8a04",
+  "#16a34a", "#0891b2", "#2563eb", "#7c3aed", "#db2777",
+];
+const SIZES = ["12", "14", "16", "18", "20", "24", "28", "32", "40"];
+const FONTS = [
+  { label: "默认字体", value: "" },
+  { label: "宋体", value: "宋体" },
+  { label: "黑体", value: "黑体" },
+  { label: "楷体", value: "楷体" },
+  { label: "微软雅黑", value: "Microsoft YaHei" },
+  { label: "Arial", value: "Arial" },
+  { label: "Georgia", value: "Georgia" },
+  { label: "等宽", value: "Consolas" },
+];
+
+type StylePatch = { size?: string; color?: string; font?: string };
+
 /**
  * 文字块：点开写源码，失焦即刻按 Markdown 渲染。
- * 这就是「天然支持 Markdown」——写 `## 标题` 一离开就变标题，
- * 不用记按钮，也不用切模式。
+ * 编辑态顶部有格式工具条：选中文字后套粗体/斜体/下划线/删除线/高亮/字号/颜色/字体。
  */
 export default function TextBlock({
   text,
@@ -24,19 +42,19 @@ export default function TextBlock({
   onNewBlock?: () => void;
   onMoveFocus?: (dir: -1 | 1) => void;
   onDeleteEmpty?: () => void;
-  /** 顶栏「源码」按钮打开时，始终显示编辑框 */
   forceSource?: boolean;
-  /** 折叠：只露 5 行，超出部分渐隐 */
   collapsed?: boolean;
   onExpand?: () => void;
 }) {
   const [value, setValue] = useState(text ?? "");
   const [editing, setEditing] = useState(false);
+  const [sel, setSel] = useState<{ s: number; e: number }>({ s: 0, e: 0 });
+  const [menu, setMenu] = useState<null | "size" | "color" | "font">(null);
+  const [style, setStyle] = useState<StylePatch>({ size: "16", color: "#0f172a", font: "" });
   const ref = useRef<HTMLTextAreaElement>(null);
   const pendingEditId = useComposeStore((s) => s.pendingEditId);
   const requestEdit = useComposeStore((s) => s.requestEdit);
 
-  // 新建块：挂载后立刻进入编辑态
   useEffect(() => {
     if (pendingEditId === blockId) {
       setEditing(true);
@@ -48,7 +66,6 @@ export default function TextBlock({
     setValue(text ?? "");
   }, [text]);
 
-  // 进入编辑态：自动聚焦，光标放到末尾；占位空格自动清掉
   useEffect(() => {
     if (!editing || forceSource) return;
     const el = ref.current;
@@ -59,6 +76,77 @@ export default function TextBlock({
     el.setSelectionRange(end, end);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, forceSource]);
+
+  const syncSel = () => {
+    const el = ref.current;
+    if (el) setSel({ s: el.selectionStart, e: el.selectionEnd });
+  };
+
+  /** 套标记：有选区包选区，没选区插占位文字并选中，方便直接打字 */
+  const wrap = (before: string, after: string, placeholder: string, chosen?: string) => {
+    const el = ref.current;
+    if (!el) return;
+    const { s, e } = sel;
+    const current = value;
+    const selected = chosen ?? (s !== e ? current.slice(s, e) : placeholder);
+    const next = current.slice(0, s) + before + selected + after + current.slice(e);
+    setValue(next);
+    setMenu(null);
+    requestAnimationFrame(() => {
+      const target = ref.current;
+      if (!target) return;
+      target.focus();
+      const from = s + before.length;
+      target.setSelectionRange(from, from + selected.length);
+      setSel({ s: from, e: from + selected.length });
+    });
+  };
+
+  /** 样式段合并：同一段文字反复改字号/颜色/字体时合成一个 {…}…{/}，不产生嵌套 */
+  const applyStyle = (patch: StylePatch) => {
+    const el = ref.current;
+    if (!el) return;
+    const { s, e } = sel;
+    let selected = value.slice(s, e);
+    if (!selected) {
+      selected = "样式文字";
+    }
+    const merged: Record<string, string> = {};
+    const m = selected.match(/^\{([^{}]*)\}([\s\S]*)\{\/\}$/);
+    if (m) {
+      selected = m[2];
+      for (const part of m[1].split(";")) {
+        const [k, v] = part.split(":");
+        if (k && v) merged[k.trim()] = v.trim();
+      }
+    }
+    const nextStyle = { ...style, ...patch };
+    setStyle(nextStyle);
+    if (nextStyle.size) merged.size = nextStyle.size;
+    if (nextStyle.color) merged.color = nextStyle.color;
+    if (nextStyle.font) merged.font = nextStyle.font;
+    const spec = Object.entries(merged).map(([k, v]) => `${k}:${v}`).join(";");
+    wrap(`{${spec}}`, "{/}", "样式文字", selected);
+  };
+
+  const insertTable = () => {
+    const el = ref.current;
+    if (!el) return;
+    const { s } = sel;
+    const before = s > 0 && value[s - 1] !== "\n" ? "\n" : "";
+    const template = `${before}| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |`;
+    const next = value.slice(0, s) + template + value.slice(s);
+    setValue(next);
+    setMenu(null);
+    requestAnimationFrame(() => {
+      const target = ref.current;
+      if (!target) return;
+      const caret = s + template.length;
+      target.focus();
+      target.setSelectionRange(caret, caret);
+      setSel({ s: caret, e: caret });
+    });
+  };
 
   const commit = () => {
     const prev = text ?? "";
@@ -106,49 +194,145 @@ export default function TextBlock({
     );
   }
 
+  const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+  const toolBtn =
+    "min-w-7 rounded px-1.5 py-1 text-xs transition hover:bg-[var(--hover)] hover:text-[var(--head)]";
+
   return (
-    <textarea
-      ref={ref}
-      data-block-id={blockId}
-      value={value}
-      autoFocus={false}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={() => {
-        setEditing(false);
-        commit();
-      }}
-      onFocus={() => setEditing(true)}
-      onKeyDown={(e) => {
-        // Ctrl+Enter：在当前块后插一个新块
-        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-          e.preventDefault();
-          commit();
+    <div className="rounded-md border border-[var(--accent)] bg-[var(--input)] ring-2 ring-[var(--ring)]">
+      {/* 格式工具条：点按钮不抢 textarea 焦点，选区保持 */}
+      <div
+        className="flex flex-wrap items-center gap-0.5 border-b border-[var(--line)] px-1.5 py-1 text-[var(--muted)]"
+        onMouseDown={keepFocus}
+      >
+        <button className={`${toolBtn} font-bold`} title="粗体 **" onClick={() => wrap("**", "**", "粗体")}>B</button>
+        <button className={`${toolBtn} italic`} title="斜体 *" onClick={() => wrap("*", "*", "斜体")}>I</button>
+        <button className={`${toolBtn} underline`} title="下划线 __" onClick={() => wrap("__", "__", "下划线")}>U</button>
+        <button className={`${toolBtn} line-through`} title="删除线 ~~" onClick={() => wrap("~~", "~~", "删除线")}>S</button>
+        <button className={`${toolBtn} bg-amber-200 text-[#0f172a]`} title="高亮 ==" onClick={() => wrap("==", "==", "高亮")}>▨</button>
+        <span className="mx-1 h-3.5 w-px bg-[var(--line)]" />
+
+        <div className="relative">
+          <button
+            className={`${toolBtn} ${menu === "size" ? "bg-[var(--active)] text-[var(--head)]" : ""}`}
+            title="字号"
+            onClick={() => setMenu(menu === "size" ? null : "size")}
+          >
+            {style.size ?? "16"}px ▾
+          </button>
+          {menu === "size" && (
+            <div className="absolute left-0 top-full z-40 mt-1 grid w-28 grid-cols-3 gap-0.5 rounded-md border border-[var(--line)] bg-[var(--panel)] p-1.5 shadow-xl">
+              {SIZES.map((size) => (
+                <button
+                  key={size}
+                  className={`rounded px-1 py-0.5 text-[11px] hover:bg-[var(--hover)] ${
+                    style.size === size ? "bg-[var(--accent)] text-[var(--on-accent)]" : ""
+                  }`}
+                  onClick={() => applyStyle({ size })}
+                >
+                  {size}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="relative">
+          <button
+            className={`${toolBtn} flex items-center gap-1`}
+            title="文字颜色"
+            onClick={() => setMenu(menu === "color" ? null : "color")}
+          >
+            <span className="inline-block h-3 w-3 rounded-sm border border-[var(--line)]" style={{ background: style.color }} />
+            颜色 ▾
+          </button>
+          {menu === "color" && (
+            <div className="absolute left-0 top-full z-40 mt-1 grid w-36 grid-cols-5 gap-1 rounded-md border border-[var(--line)] bg-[var(--panel)] p-2 shadow-xl">
+              {COLORS.map((color) => (
+                <button
+                  key={color}
+                  className="h-5 w-5 rounded border-2 border-transparent hover:scale-110"
+                  style={{ background: color, borderColor: style.color === color ? "var(--accent)" : "transparent" }}
+                  title={color}
+                  onClick={() => applyStyle({ color })}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="relative">
+          <button
+            className={`${toolBtn} ${menu === "font" ? "bg-[var(--active)] text-[var(--head)]" : ""}`}
+            title="字体"
+            onClick={() => setMenu(menu === "font" ? null : "font")}
+          >
+            字体 ▾
+          </button>
+          {menu === "font" && (
+            <div className="absolute left-0 top-full z-40 mt-1 w-36 rounded-md border border-[var(--line)] bg-[var(--panel)] p-1 shadow-xl">
+              {FONTS.map((font) => (
+                <button
+                  key={font.value}
+                  className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-[var(--hover)]"
+                  style={{ fontFamily: font.value || undefined }}
+                  onClick={() => applyStyle({ font: font.value })}
+                >
+                  {font.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <span className="mx-1 h-3.5 w-px bg-[var(--line)]" />
+        <button className={toolBtn} title="在当前位置插入表格" onClick={insertTable}>▦ 表格</button>
+        <span className="ml-auto text-[10px] text-[var(--dim)]">选中文字后点按钮套样式</span>
+      </div>
+
+      <textarea
+        ref={ref}
+        data-block-id={blockId}
+        value={value}
+        autoFocus={false}
+        onChange={(e) => setValue(e.target.value)}
+        onSelect={syncSel}
+        onMouseUp={syncSel}
+        onKeyUp={syncSel}
+        onBlur={() => {
+          setMenu(null);
           setEditing(false);
-          onNewBlock?.();
-          return;
-        }
-        // Esc：退出编辑，回到渲染态
-        if (e.key === "Escape") {
-          e.preventDefault();
-          setEditing(false);
           commit();
-          return;
-        }
-        // 空块按 Backspace/Delete：删除当前块
-        if ((e.key === "Backspace" || e.key === "Delete") && !value.trim()) {
-          e.preventDefault();
-          onDeleteEmpty?.();
-          return;
-        }
-        // Ctrl+↑ / Ctrl+↓：在块间移动焦点
-        if ((e.ctrlKey || e.metaKey) && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-          e.preventDefault();
-          onMoveFocus?.(e.key === "ArrowUp" ? -1 : 1);
-        }
-      }}
-      rows={Math.max(3, Math.min(20, value.split("\n").length))}
-      className="w-full resize-y rounded-md border border-[var(--accent)] bg-[var(--input)] p-2 font-mono text-[14px] leading-7 text-[var(--text)] outline-none ring-2 ring-[var(--ring)]"
-      placeholder={"# 标题\n- 列表\n> 引用\n**粗体**"}
-    />
+        }}
+        onFocus={() => setEditing(true)}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            e.preventDefault();
+            commit();
+            setEditing(false);
+            onNewBlock?.();
+            return;
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setEditing(false);
+            commit();
+            return;
+          }
+          if ((e.key === "Backspace" || e.key === "Delete") && !value.trim()) {
+            e.preventDefault();
+            onDeleteEmpty?.();
+            return;
+          }
+          if ((e.ctrlKey || e.metaKey) && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+            e.preventDefault();
+            onMoveFocus?.(e.key === "ArrowUp" ? -1 : 1);
+          }
+        }}
+        rows={Math.max(3, Math.min(20, value.split("\n").length))}
+        className="w-full resize-y bg-transparent p-2 font-mono text-[14px] leading-7 text-[var(--text)] outline-none"
+        placeholder={"# 标题\n- 列表\n> 引用\n**粗体**"}
+      />
+    </div>
   );
 }
