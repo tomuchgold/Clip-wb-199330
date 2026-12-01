@@ -19,13 +19,24 @@ pub trait BlockRepository: Send + Sync {
     async fn insert(&self, new: &NewBlock, now: i64) -> AppResult<Block>;
     async fn update_text(&self, id: i64, text: &str, now: i64) -> AppResult<bool>;
     async fn update_image_path(&self, id: i64, image_path: &str, now: i64) -> AppResult<bool>;
+    /// 设置图片自由排版坐标 / 宽度 / 层级；free=false 时回到流式
+    async fn update_free_layout(
+        &self,
+        id: i64,
+        free: bool,
+        x: f64,
+        y: f64,
+        w: f64,
+        z: i64,
+        now: i64,
+    ) -> AppResult<bool>;
     async fn delete(&self, id: i64) -> AppResult<bool>;
     async fn update_sort_keys(&self, updates: &[(i64, f64)]) -> AppResult<()>;
     async fn next_sort_key(&self, page_id: i64) -> AppResult<f64>;
 }
 
 const COLUMNS: &str =
-    "id, page_id, type AS kind, content_text, image_path, sort_key, created_at, updated_at";
+    "id, page_id, type AS kind, content_text, image_path, sort_key, free_layer, pos_x, pos_y, pos_w, pos_z, created_at, updated_at";
 
 impl BlockRepository for SqliteBlockRepository {
     async fn list_by_page(&self, page_id: i64) -> AppResult<Vec<Block>> {
@@ -81,6 +92,32 @@ impl BlockRepository for SqliteBlockRepository {
             .execute(&self.pool)
             .await?
             .rows_affected();
+        Ok(rows > 0)
+    }
+
+    async fn update_free_layout(
+        &self,
+        id: i64,
+        free: bool,
+        x: f64,
+        y: f64,
+        w: f64,
+        z: i64,
+        now: i64,
+    ) -> AppResult<bool> {
+        let rows = sqlx::query(
+            "UPDATE blocks SET free_layer = ?, pos_x = ?, pos_y = ?, pos_w = ?, pos_z = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(if free { 1_i64 } else { 0_i64 })
+        .bind(x)
+        .bind(y)
+        .bind(w)
+        .bind(z)
+        .bind(now)
+        .bind(id)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
         Ok(rows > 0)
     }
 
