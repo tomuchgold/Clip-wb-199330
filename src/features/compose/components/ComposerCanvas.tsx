@@ -11,6 +11,7 @@ import { markdownToHtml } from "../markdown";
 import { useComposeStore } from "../store";
 import type { Block } from "../types";
 import BlockView from "./BlockView";
+import FreeLayerImage from "./FreeLayerImage";
 
 /** 图片块实际是音频时（靠扩展名判定），预览里用 audio 播放。 */
 const AUDIO_EXT = /\.(mp3|m4a|wav|ogg|flac|aac)$/i;
@@ -140,6 +141,15 @@ export default function ComposerCanvas({
   const widthClass =
     editorWidth === "narrow" ? "max-w-3xl" : editorWidth === "wide" ? "max-w-6xl" : "max-w-none";
 
+  // 自由层图片脱离流式序列，按绝对坐标摆放；音频始终留在流里。
+  const isAudioPath = (p: string | null) => Boolean(p && AUDIO_EXT.test(p));
+  const flowBlocks = blocks.filter((b) => !b.freeLayer || isAudioPath(b.imagePath));
+  const freeBlocks = blocks.filter((b) => Boolean(b.freeLayer) && !isAudioPath(b.imagePath));
+  const freeMinHeight = freeBlocks.length
+    ? Math.max(560, ...freeBlocks.map((b) => (b.posY || 0) + 420))
+    : 0;
+  const reload = () => void refreshBlocks(currentPageId);
+
   /** 预览态：块按 Markdown 渲染成只读排版 */
   const renderPreview = (block: Block) => {
     if (block.type === "divider") {
@@ -210,47 +220,59 @@ export default function ComposerCanvas({
         </div>
 
         {preview ? (
-          <div>
+          <div className="relative" style={freeMinHeight ? { minHeight: freeMinHeight } : undefined}>
             {blocks.length === 0 ? (
               <EmptyState text="这一页还没有内容" />
             ) : (
-              blocks.map((b) => <div key={b.id}>{renderPreview(b)}</div>)
+              <>
+                {flowBlocks.map((b) => (
+                  <div key={b.id}>{renderPreview(b)}</div>
+                ))}
+                {freeBlocks.map((b) => (
+                  <FreeLayerImage key={b.id} block={b} onChanged={reload} readonly />
+                ))}
+              </>
             )}
           </div>
         ) : (
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-            <SortableContext
-              items={blocks.map((b) => b.id)}
-              strategy={verticalListSortingStrategy}
-            >
-              <div className="space-y-1">
-                {dropZone(0)}
-                {blocks.length === 0 ? (
-                  <EmptyState
-                    text={
-                      embedded
-                        ? "点左侧原料插入，或直接 Ctrl+V 粘贴"
-                        : "从素材库插入内容，开始创作"
-                    }
-                  />
-                ) : (
-                  blocks.map((block, i) => (
-                    <div key={block.id}>
-                      <BlockView
-                        block={block}
-                        index={i + 1}
-                        layerOrder={layerOrder}
-                        onNewBlock={handleNewBlock}
-                        onMoveFocus={handleMoveFocus}
-                        onFocusBlock={setFocusBlock}
-                      />
-                      {dropZone(i + 1)}
-                    </div>
-                  ))
-                )}
-              </div>
-            </SortableContext>
-          </DndContext>
+          <div className="relative" style={freeMinHeight ? { minHeight: freeMinHeight } : undefined}>
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+              <SortableContext
+                items={flowBlocks.map((b) => b.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <div className="space-y-1" style={{ position: "relative", zIndex: 0 }}>
+                  {dropZone(0)}
+                  {flowBlocks.length === 0 ? (
+                    <EmptyState
+                      text={
+                        embedded
+                          ? "点左侧原料插入，或直接 Ctrl+V 粘贴"
+                          : "从素材库插入内容，开始创作"
+                      }
+                    />
+                  ) : (
+                    flowBlocks.map((block, i) => (
+                      <div key={block.id}>
+                        <BlockView
+                          block={block}
+                          index={i + 1}
+                          layerOrder={layerOrder}
+                          onNewBlock={handleNewBlock}
+                          onMoveFocus={handleMoveFocus}
+                          onFocusBlock={setFocusBlock}
+                        />
+                        {dropZone(i + 1)}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </SortableContext>
+            </DndContext>
+            {freeBlocks.map((b) => (
+              <FreeLayerImage key={b.id} block={b} onChanged={reload} />
+            ))}
+          </div>
         )}
       </div>
     </main>
