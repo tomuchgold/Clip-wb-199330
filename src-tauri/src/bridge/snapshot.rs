@@ -721,6 +721,7 @@ fn html_table_to_markdown(table: &str) -> String {
     if rows.is_empty() {
         return String::new();
     }
+    // 还原成 TSV：导出的 HTML 表格再导入时，仍是「点格子直接编辑」的真表格
     let cols = rows.iter().map(|r| r.len()).max().unwrap_or(0);
     let mut out = String::new();
     for (i, row) in rows.iter().enumerate() {
@@ -728,22 +729,12 @@ fn html_table_to_markdown(table: &str) -> String {
         while cells.len() < cols {
             cells.push(String::new());
         }
-        out.push_str("|");
-        for cell in cells {
-            out.push(' ');
-            out.push_str(&cell);
-            out.push_str(" |");
-        }
-        out.push('\n');
-        if i == 0 {
-            out.push('|');
-            for _ in 0..cols {
-                out.push_str(" --- |");
-            }
+        out.push_str(&cells.join("\t"));
+        if i + 1 < rows.len() {
             out.push('\n');
         }
     }
-    out.trim_end_matches('\n').to_string()
+    out
 }
 
 /// 从标签字符串里取属性值。
@@ -822,8 +813,8 @@ mod import_tests {
         assert!(md.contains("**粗**") && md.contains("*斜*"), "{md}");
         assert!(md.contains("__下划线__") && md.contains("~~删除线~~"), "{md}");
         assert!(md.contains("size:24") && md.contains("color:#e11d48"), "{md}");
-        assert!(md.contains("| --- | --- |"), "表格分隔行: {md}");
-        assert!(md.contains("| A") && md.contains("| 1"), "{md}");
+        // 表格还原为 TSV，重新打开就是可点格子的真表格
+        assert!(md.contains("A\tB") && md.contains("1\t2"), "表格: {md}");
         assert!(media.is_none());
     }
 }
