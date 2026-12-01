@@ -135,6 +135,48 @@ impl ComposeService {
         Ok(())
     }
 
+    /// 把带图片的块设为自由排版（绝对坐标 + 宽度 + 层级），或回到流式。
+    pub async fn update_free_layout(
+        &self,
+        id: i64,
+        free: bool,
+        x: f64,
+        y: f64,
+        w: f64,
+        z: i64,
+    ) -> AppResult<()> {
+        let block = self
+            .blocks
+            .get(id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("块 #{id}")))?;
+        let has_image = block
+            .image_path
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        if !has_image {
+            return Err(AppError::Invalid("只有带图片的块可以自由排版".into()));
+        }
+        if !self
+            .blocks
+            .update_free_layout(
+                id,
+                free,
+                x.max(0.0),
+                y.max(0.0),
+                w.max(0.0),
+                z.clamp(-50, 50),
+                now_ms(),
+            )
+            .await?
+        {
+            return Err(AppError::NotFound(format!("块 #{id}")));
+        }
+        self.pages.touch(block.page_id, now_ms()).await?;
+        Ok(())
+    }
+
     pub async fn delete_block(&self, id: i64) -> AppResult<()> {
         let block = self
             .blocks
