@@ -15,6 +15,12 @@ export type Block = {
   contentText: string | null;
   imagePath: string | null;
   sortKey: number;
+  /** 1 = 脱离流式，按绝对坐标自由摆放 */
+  freeLayer: number;
+  posX: number;
+  posY: number;
+  posW: number;
+  posZ: number;
   createdAt: number;
   updatedAt: number;
 };
