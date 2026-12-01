@@ -68,6 +68,14 @@ pub struct Block {
     pub content_text: Option<String>,
     pub image_path: Option<String>,
     pub sort_key: f64,
+    /// 图片是否脱离流式、按绝对坐标自由摆放（0/1）
+    pub free_layer: i64,
+    pub pos_x: f64,
+    pub pos_y: f64,
+    /// 显示宽度，0 表示按图片原宽
+    pub pos_w: f64,
+    /// 层级，越大越靠上；可为负数表示沉到文字下面
+    pub pos_z: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
