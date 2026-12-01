@@ -104,6 +104,7 @@ pub fn run() {
             commands::compose::block_list,
             commands::compose::block_create,
             commands::compose::block_update_text,
+            commands::compose::block_set_free_layout,
             commands::compose::block_delete,
             commands::compose::block_merge,
             commands::compose::block_reorder,
