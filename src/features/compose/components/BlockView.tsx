@@ -3,6 +3,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
 import { cn } from "../../../shared/lib/cn";
+import { composeApi } from "../api";
 import { layerClass, LAYER_LABEL, useBlockLayer } from "../blockLayer";
 import { useComposeStore } from "../store";
 import type { Block } from "../types";
@@ -100,9 +101,23 @@ export default function BlockView({
   const longText = block.type === "text" && (text.split("\n").length > 5 || text.length > 260);
   const layer = layers[block.id] ?? "normal";
 
+  /** 从当前流式位置原地转为自由层：坐标取块在页面上的实际位置 */
+  const makeFree = () => {
+    const el = document.querySelector<HTMLElement>(`[data-block-id="${block.id}"]`);
+    const surface = el?.closest<HTMLElement>(".page-surface");
+    const r = el?.getBoundingClientRect();
+    const sr = surface?.getBoundingClientRect();
+    const x = r && sr ? Math.max(0, r.left - sr.left) : 40;
+    const y = r && sr ? Math.max(0, r.top - sr.top) : 40;
+    void composeApi
+      .setFreeLayout(block.id, true, x, y, 360, 0)
+      .then(() => void refreshBlocks(block.pageId));
+  };
+
   return (
     <div
       ref={setNodeRef}
+      data-block-id={block.id}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
         "group relative rounded-lg border px-3 py-2",
@@ -183,6 +198,15 @@ export default function BlockView({
               title="整块层级：普通 → 浮到上面 → 沉到下面"
             >
               {LAYER_LABEL[layer]}
+            </button>
+          )}
+          {hasImage && !isAudio && (
+            <button
+              className="rounded px-1.5 py-0.5 text-[var(--accent)] transition hover:bg-[var(--hover)]"
+              onClick={makeFree}
+              title="脱离流式排版：可拖到页面任意坐标、缩放、调层级"
+            >
+              自由排版
             </button>
           )}
         </div>
