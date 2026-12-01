@@ -302,6 +302,17 @@ fn is_sep(line: &str) -> bool {
 }
 
 fn parse_blocks(text: &str) -> Vec<MdBlock> {
+    // TSV 表格整块识别：与前端 TsvTableEditor / HTML 导出保持同一规则
+    let nonempty: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    if nonempty.len() >= 2 && nonempty.iter().filter(|l| l.contains('\t')).count() >= 2 {
+        let rows: Vec<Vec<String>> = text
+            .lines()
+            .map(|line| line.split('\t').map(|c| c.to_string()).collect())
+            .collect();
+        let head = rows.first().cloned().unwrap_or_default();
+        let body = rows.into_iter().skip(1).collect();
+        return vec![MdBlock::Table(head, body)];
+    }
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -595,7 +606,14 @@ impl Exporter for DocxExporter {
             ..Default::default()
         } }], Some("Heading1")));
 
+        // 自由层图片脱离流式；Word 本身是流式文档，无法表达绝对坐标，
+        // 这里按 z 层级顺序追加到文末，并明确标注，避免顺序错乱。
+        let mut free_pics: Vec<&Block> = Vec::new();
         for block in blocks {
+            if block.free_layer != 0 && block.kind == BlockType::Image {
+                free_pics.push(block);
+                continue;
+            }
             match block.kind {
                 BlockType::Divider => body.push_str(&divider_para()),
                 BlockType::Text => {
@@ -636,6 +654,33 @@ impl Exporter for DocxExporter {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+        if !free_pics.is_empty() {
+            free_pics.sort_by_key(|b| b.pos_z);
+            body.push_str(&para(
+                &plain_runs("【自由层图片】Word 为流式文档，以下按图层顺序排列"),
+                None,
+            ));
+            for block in free_pics {
+                if let Some(rel) = block.image_path.as_deref() {
+                    if rel.is_empty() {
+                        continue;
+                    }
+                    let rel_id = format!("rIdImg{}", pic_id);
+                    if let Some((drawing, name, bytes)) =
+                        image_payload(&ctx.app_data_dir, rel, pic_id, &rel_id).await?
+                    {
+                        body.push_str(&drawing);
+                        rels.push_str(&format!(
+                            "<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{name}\"/>",
+                            rid = rel_id,
+                            name = name,
+                        ));
+                        media.push((name, bytes));
+                        pic_id += 1;
                     }
                 }
             }
@@ -718,6 +763,21 @@ mod docx_tests {
     }
 
     #[test]
+    fn tsv_table_blocks() {
+        let blocks = parse_blocks("\t列A\t列B\n行1\t1\t2");
+        assert_eq!(blocks.len(), 1);
+        match &blocks[0] {
+            MdBlock::Table(h, r) => {
+                assert_eq!(h.len(), 3);
+                assert_eq!(h[1], "列A");
+                assert_eq!(r.len(), 1);
+                assert_eq!(r[0][2], "2");
+            }
+            _ => panic!("TSV 应为表格"),
+        }
+    }
+
+    #[test]
     fn escapes_xml() {
         assert_eq!(esc("a<b>&\"'"), "a&lt;b&gt;&amp;&quot;&apos;");
     }
@@ -740,6 +800,11 @@ mod docx_tests {
             content_text: if text.is_empty() { None } else { Some(text.into()) },
             image_path: None,
             sort_key: id as f64,
+            free_layer: 0,
+            pos_x: 0.0,
+            pos_y: 0.0,
+            pos_w: 0.0,
+            pos_z: 0,
             created_at: 0,
             updated_at: 0,
         };
