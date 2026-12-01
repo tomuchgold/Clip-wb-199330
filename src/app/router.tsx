@@ -116,6 +116,7 @@ function Workspace() {
     setPreview,
     addDivider,
     insertMedia,
+    insertTemplate,
   } = useComposeStore();
   const clearLayerOrders = useBlockLayer((s) => s.clearOrders);
   const bindRaw = useRawStore((s) => s.bind);
@@ -250,24 +251,25 @@ function Workspace() {
     try {
       const page = pages.find((p) => p.id === currentPageId);
       const base = `${exportStamp()}-${APP_NAME}-${safeTitle(page?.title ?? "未命名")}`;
+      const ext = format === "html" ? "html" : format === "docx" ? "docx" : "pdf";
+      const label = format === "html" ? "HTML 文档" : format === "docx" ? "Word 文档" : "PDF 打印源";
       const path = await save({
-        defaultPath: format === "html" ? `${base}.html` : `${base}.pdf`,
-        filters: [
-          {
-            name: format === "html" ? "HTML 文档" : "PDF 打印源",
-            extensions: [format === "html" ? "html" : "pdf"],
-          },
-        ],
+        defaultPath: `${base}.${ext}`,
+        filters: [{ name: label, extensions: [ext] }],
       });
       if (!path) return;
       const written =
         format === "html"
           ? await bridgeApi.exportHtml(currentPageId, path)
-          : await bridgeApi.exportPdf(currentPageId, path);
+          : format === "docx"
+            ? await bridgeApi.exportDocx(currentPageId, path)
+            : await bridgeApi.exportPdf(currentPageId, path);
       window.alert(
         format === "html"
           ? `HTML 已导出：${written}`
-          : `打印源已生成：${written}\n请在打开的页面中打印保存为 PDF。`,
+          : format === "docx"
+            ? `Word 文档已导出：${written}`
+            : `打印源已生成：${written}\n请在打开的页面中打印保存为 PDF。`,
       );
     } catch (error) {
       showError(String(error));
@@ -328,6 +330,13 @@ function Workspace() {
               title="插入本地音频（mp3/wav…）"
             >
               音频
+            </button>
+            <button
+              className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
+              onClick={() => void insertTemplate("table")}
+              title="在当前块下方插入表格"
+            >
+              表格
             </button>
             <button
               className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
@@ -480,9 +489,25 @@ function Workspace() {
                 >
                   导出 HTML
                 </button>
+                <button
+                  className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
+                  onClick={() => {
+                    setShowMore(false);
+                    void exportAs("docx");
+                  }}
+                >
+                  导出 Word (.docx)
+                </button>
               </div>
             )}
           </div>
+          <button
+            className="rounded px-2.5 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
+            onClick={() => void exportAs("docx")}
+            title="导出标准 Word 文档（.docx）"
+          >
+            导出 Word
+          </button>
           <button
             className="rounded bg-[var(--accent)] px-2.5 py-1.5 text-xs font-medium text-[var(--on-accent)] transition hover:bg-[var(--accent-hover)]"
             onClick={() => void exportAs("pdf")}
