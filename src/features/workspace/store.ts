@@ -31,12 +31,17 @@ type RawStore = {
   removeSelected: () => Promise<number>;
   /** 订阅剪贴板捕获事件，返回清理函数 */
   bind: () => Promise<() => void>;
+  /** 置顶 / 删除失败时的提示，不再静默吞掉 */
+  error: string | null;
+  clearError: () => void;
 };
 
 export const useRawStore = create<RawStore>((set, get) => ({
   items: [],
   loaded: false,
   selected: [],
+  error: null,
+  clearError: () => set({ error: null }),
   load: async () => {
     try {
       const items = await libraryApi.list({ limit: LOAD_LIMIT });
@@ -59,9 +64,10 @@ export const useRawStore = create<RawStore>((set, get) => ({
         items: state.items
           .map((i) => (i.id === item.id ? { ...i, isPinned: !item.isPinned } : i))
           .sort((a, b) => Number(b.isPinned) - Number(a.isPinned)),
+        error: null,
       }));
-    } catch {
-      // 忽略置顶失败
+    } catch (e) {
+      set({ error: `收藏失败：${String(e)}` });
     }
   },
   toggleSelect: (id) =>
@@ -82,9 +88,11 @@ export const useRawStore = create<RawStore>((set, get) => ({
       set((state) => ({
         items: state.items.filter((i) => !removed.has(i.id)),
         selected: [],
+        error: null,
       }));
       return count;
-    } catch {
+    } catch (e) {
+      set({ error: `删除失败：${String(e)}` });
       return 0;
     }
   },
