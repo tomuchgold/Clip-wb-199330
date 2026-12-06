@@ -50,7 +50,11 @@ pub async fn capture_once(
             .find_recent_by_hash(&content.content_hash, now - window_ms)
             .await?
         {
-            if let Some(item) = library_repo.get(existing_id).await? {
+            if let Some(mut item) = library_repo.get(existing_id).await? {
+                // 事件里的 image_path 必须是绝对路径，否则前端 convertFileSrc 拿相对路径
+                // 生成的 URL 指不到文件，缩略图就永远加载不出来。
+                item.image_path =
+                    crate::db::absolute_asset(app_data_dir, item.image_path.as_deref());
                 // 重复命中说明内容已入库，同样推进指纹，避免后续重复解码。
                 if let Some(fp) = fingerprint {
                     super::diagnostics::mark_processed(fp);
@@ -72,10 +76,12 @@ pub async fn capture_once(
         None => None,
     };
     let id = clip_repo.insert_captured(&content, image_path.as_deref()).await?;
-    let item = library_repo
+    let mut item = library_repo
         .get(id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("clipboard_item #{id}")))?;
+    // 与 library_list 命令保持一致：推送给前端的必须是绝对路径。
+    item.image_path = crate::db::absolute_asset(app_data_dir, item.image_path.as_deref());
 
     // 完整链路成功后再确认指纹；若上面任何一步失败，下一轮会重试。
     if let Some(fp) = fingerprint {
