@@ -26,6 +26,8 @@ export default function RawStream({
     selectAll,
     clearSelection,
     removeSelected,
+    error,
+    clearError,
   } = useRawStore();
   const capture = useCaptureStore((s) => s.state);
   const [query, setQuery] = useState("");
@@ -111,7 +113,16 @@ export default function RawStream({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+      {error && (
+        <div className="mx-2 mt-2 flex items-center gap-2 rounded border border-[var(--danger)] bg-[var(--danger-bg)] px-2 py-1.5 text-[11px] text-[var(--danger)]">
+          <span className="min-w-0 flex-1 break-all">{error}</span>
+          <button onClick={clearError} className="shrink-0 px-1" title="关闭提示">
+            ✕
+          </button>
+        </div>
+      )}
+
+      <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
         {!loaded ? (
           <p className="px-1 py-4 text-center text-xs text-[var(--dim)]">加载中…</p>
         ) : shown.length === 0 ? (
@@ -121,7 +132,8 @@ export default function RawStream({
         ) : (
           shown.map((item) => {
             const isSelected = selected.includes(item.id);
-            const isImage = item.kind === "image" && item.imagePath;
+            // 只要有图片路径就显示缩略图，不再依赖 kind 字段是否恰好为 image
+            const isImage = Boolean(item.imagePath);
             return (
               <div
                 key={item.id}
@@ -130,7 +142,7 @@ export default function RawStream({
                   e.dataTransfer.setData("application/x-clip199-item", String(item.id));
                   e.dataTransfer.effectAllowed = "copy";
                 }}
-                className={`group relative flex cursor-pointer items-center gap-2.5 rounded-lg border p-2 transition ${
+                className={`group relative flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 transition ${
                   isSelected
                     ? "border-[var(--accent)] bg-[var(--active)]"
                     : "border-[var(--line)] bg-[var(--panel)] hover:border-[var(--hover-line)] hover:bg-[var(--hover)]"
@@ -150,11 +162,11 @@ export default function RawStream({
                   <img
                     src={convertFileSrc(item.imagePath!)}
                     alt="剪贴板图片"
-                    className={`${compact ? "h-8 w-8" : "h-12 w-12"} shrink-0 rounded border border-[var(--line-soft)] bg-[var(--panel2)] object-cover`}
+                    className={`${compact ? "h-10 w-10" : "h-14 w-14"} shrink-0 rounded border border-[var(--line-soft)] bg-[var(--panel2)] object-cover`}
                   />
                 ) : (
                   <div
-                    className={`flex ${compact ? "h-8 w-8 text-sm" : "h-12 w-12 text-lg"} shrink-0 items-center justify-center rounded bg-[var(--panel2)] text-[var(--dim)]`}
+                    className={`flex ${compact ? "h-10 w-10 text-sm" : "h-14 w-14 text-lg"} shrink-0 items-center justify-center rounded bg-[var(--panel2)] text-[var(--dim)]`}
                   >
                     T
                   </div>
@@ -174,17 +186,20 @@ export default function RawStream({
                   {isImage ? (
                     <p className="text-[11px] font-medium text-[var(--soft)]">图片</p>
                   ) : (
-                    <p className="line-clamp-2 whitespace-pre-wrap break-words text-xs leading-5 text-[var(--text)]">
+                    <p
+                      className="truncate text-xs leading-5 text-[var(--text)]"
+                      title={item.contentText || item.contentHtml || "（空内容）"}
+                    >
                       {item.contentText || item.contentHtml || "（空内容）"}
                     </p>
                   )}
                 </div>
                 {onTogglePin && (
                   <button
-                    className={`hidden shrink-0 text-[11px] transition group-hover:block ${
+                    className={`shrink-0 rounded px-1 text-sm leading-6 transition ${
                       item.isPinned
-                        ? "text-[var(--gold)]"
-                        : "text-[var(--dim)] hover:text-[var(--gold)]"
+                        ? "bg-[var(--pill-bg)] text-[var(--gold)]"
+                        : "text-[var(--dim)] hover:bg-[var(--hover)] hover:text-[var(--gold)]"
                     }`}
                     onClick={(e) => {
                       e.stopPropagation();
