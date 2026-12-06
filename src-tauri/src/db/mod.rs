@@ -93,4 +93,36 @@ mod tests {
         assert_eq!(saved.pos_w, 360.0);
         assert_eq!(saved.pos_z, -3);
     }
+
+    #[tokio::test]
+    async fn library_pin_and_bulk_delete_work() {
+        use crate::db::library_repo::{LibraryRepository, SqliteLibraryRepository};
+        use crate::library::types::LibraryQuery;
+
+        let dir = std::env::temp_dir().join(format!("clipcraft-lib-test-{}", uuid::Uuid::new_v4()));
+        let pool = init_pool(&dir.join("test.sqlite")).await.unwrap();
+        sqlx::query(
+            "INSERT INTO clipboard_items(kind, content_text, content_hash, captured_at) \
+             VALUES ('text', 'hello', 'hash-1', ?)",
+        )
+        .bind(now_ms())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let repo = SqliteLibraryRepository::new(pool);
+        let query = LibraryQuery {
+            limit: Some(10),
+            ..Default::default()
+        };
+        let items = repo.list(&query).await.unwrap();
+        assert_eq!(items.len(), 1);
+        let id = items[0].id;
+
+        assert!(repo.set_pin(id, true).await.unwrap());
+        assert!(repo.list(&query).await.unwrap()[0].is_pinned);
+
+        assert_eq!(repo.soft_delete_many(&[id]).await.unwrap(), 1);
+        assert!(repo.list(&query).await.unwrap().is_empty());
+    }
 }
