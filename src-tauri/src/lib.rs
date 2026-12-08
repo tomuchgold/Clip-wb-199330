@@ -1,5 +1,6 @@
 #![allow(async_fn_in_trait)]
 
+pub mod ai;
 pub mod bridge;
 pub mod capture;
 pub mod commands;
@@ -129,6 +130,7 @@ pub fn run() {
             commands::platform::platform_app_info,
             commands::settings::settings_get,
             commands::settings::settings_set,
+            ai::ai_chat,
         ])
         .run(tauri::generate_context!())
         .expect("clip19933027884 启动失败");
