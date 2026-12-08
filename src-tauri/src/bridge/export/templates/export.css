@@ -7,6 +7,14 @@ body { margin: 0; padding: 48px; background: #f8fafc; color: #0f172a;
 .free-image { max-width: 100%; }
 .free-image img { display: block; width: 100%; height: auto; border-radius: 8px;
   box-shadow: 0 8px 24px rgba(15,23,42,.18); }
+/* 图文合并块进自由层时，文字紧随图片下方 */
+.free-text { margin-top: 6px; padding: 4px 8px; border-radius: 6px; font-size: 14px;
+  line-height: 1.7; background: rgba(255,255,255,.92); white-space: pre-wrap; }
+.free-text h2 { font-size: 20px; margin: 12px 0 6px; }
+.free-text h3 { font-size: 17px; margin: 10px 0 6px; }
+.free-text table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+.free-text th, .free-text td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; }
+.free-text mark { background: #fef08a; padding: 0 2px; border-radius: 2px; }
 h1 { font-size: 32px; margin: 0 0 32px; padding-bottom: 16px; border-bottom: 2px solid #e2e8f0; }
 .block { margin: 0 0 24px; }
 .text { font-size: 16px; line-height: 1.8; white-space: pre-wrap; }
