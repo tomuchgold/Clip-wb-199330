@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useToast } from "../../../app/providers";
 import Button from "../../../shared/ui/Button";
+import AiSettingsDialog from "../../ai/AiSettingsDialog";
 import { usePlatformStore } from "../../platform/store";
 import { platformApi } from "../../platform/api";
 import { settingsApi } from "../api";
@@ -14,6 +15,7 @@ export default function SettingsPanel() {
     productName: "clip199",
     version: "",
   });
+  const [aiOpen, setAiOpen] = useState(false);
   const { showError } = useToast();
 
   useEffect(() => {
@@ -58,6 +60,8 @@ export default function SettingsPanel() {
       >
         保存设置
       </Button>
+      <Button onClick={() => setAiOpen(true)}>✦ AI 设置</Button>
+      <AiSettingsDialog open={aiOpen} onClose={() => setAiOpen(false)} />
     </div>
   );
 }
