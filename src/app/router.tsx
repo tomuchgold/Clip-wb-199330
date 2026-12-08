@@ -8,6 +8,7 @@ import CaptureToggle from "../features/capture/components/CaptureToggle";
 import { composeApi } from "../features/compose/api";
 import ComposerCanvas from "../features/compose/components/ComposerCanvas";
 import { useComposeStore } from "../features/compose/store";
+import AiSettingsDialog from "../features/ai/AiSettingsDialog";
 import type { LibraryItem } from "../features/library/types";
 import { platformApi } from "../features/platform/api";
 import { useBlockLayer } from "../features/compose/blockLayer";
@@ -49,26 +50,34 @@ function AppNameEditor() {
   const setAppName = useLayoutStore((s) => s.setAppName);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(appName);
+  const [version, setVersion] = useState("");
+
+  useEffect(() => {
+    void platformApi.appInfo()
+      .then((info) => setVersion(info.version || ""))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     setDraft(appName);
-    // 窗口标题也跟着走，托盘提示仍是安装名
+    // 窗口标题带版本号，托盘提示仍是安装名
     void getCurrentWindow()
-      .setTitle(appName)
+      .setTitle(version ? `${appName} v${version}` : appName)
       .catch(() => undefined);
-  }, [appName]);
+  }, [appName, version]);
 
   if (!editing) {
     return (
       <button
-        className="max-w-56 truncate rounded px-1 text-base font-semibold tracking-tight text-[var(--head)] transition hover:bg-[var(--hover)]"
+        className="flex max-w-64 items-baseline gap-1.5 rounded px-1 text-base font-semibold tracking-tight text-[var(--head)] transition hover:bg-[var(--hover)]"
         onClick={() => {
           setDraft(appName);
           setEditing(true);
         }}
         title="点一下改成你喜欢的名字"
       >
-        {appName}
+        <span className="truncate">{appName}</span>
+        {version && <span className="shrink-0 text-xs font-normal text-[var(--dim)]">v{version}</span>}
       </button>
     );
   }
@@ -137,6 +146,7 @@ function Workspace() {
   const [usedIds, setUsedIds] = useState<Set<number>>(new Set());
   const [showLayout, setShowLayout] = useState(false);
   const [showMore, setShowMore] = useState(false);
+  const [showAiSettings, setShowAiSettings] = useState(false);
   const dragging = useRef(false);
 
   useEffect(() => {
@@ -356,6 +366,13 @@ function Workspace() {
             >
               {preview ? "编辑" : "预览"}
             </button>
+            <button
+              className="rounded px-2 py-1.5 text-xs font-medium text-[var(--accent)] transition hover:bg-[var(--hover)]"
+              onClick={() => setShowAiSettings(true)}
+              title="配置 AI（Base URL / API Key / 模型）与导入导出"
+            >
+              ✦ AI
+            </button>
           </div>
           <span className="mx-1 h-4 w-px bg-[var(--line)]" />
           {/* 布局设置入口 */}
@@ -471,6 +488,15 @@ function Workspace() {
                     复制富文本
                   </button>
                 )}
+                <button
+                  className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
+                  onClick={() => {
+                    setShowMore(false);
+                    setShowAiSettings(true);
+                  }}
+                >
+                  ✦ AI 设置
+                </button>
                 <button
                   className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
                   onClick={() => {
@@ -607,6 +633,7 @@ function Workspace() {
         />
         <ComposerCanvas embedded compact={compact} editorWidth={editorWidth} layerOrder={layerOrder} />
       </div>
+      <AiSettingsDialog open={showAiSettings} onClose={() => setShowAiSettings(false)} />
     </div>
   );
 }
