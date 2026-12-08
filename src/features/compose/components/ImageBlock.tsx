@@ -45,6 +45,7 @@ export default function ImageBlock({
       <img
         src={convertFileSrc(path)}
         alt="页面图片"
+        draggable={false}
         className="max-h-[520px] w-full rounded-md border border-[var(--line)] bg-[var(--panel2)] object-contain"
       />
       <div className="flex flex-wrap items-center gap-1.5">
