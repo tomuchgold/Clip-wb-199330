@@ -1,6 +1,6 @@
 [package]
 name = "clipcraft"
-version = "0.4.2"
+version = "0.5.0"
 description = "Clipboard-first local composing tool"
 authors = ["ClipCraft"]
 edition = "2021"
@@ -29,6 +29,9 @@ sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio", "macros", "migr
 arboard = "3"
 image = "0.25"
 base64 = "0.22"
+
+# AI（精简：仅 OpenAI 兼容 /chat/completions，非流式，rustls 避免系统 OpenSSL 依赖）
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 # 通用
 serde = { version = "1", features = ["derive"] }
