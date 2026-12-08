@@ -204,7 +204,7 @@ export default function BlockView({
             <button
               className="rounded px-1.5 py-0.5 text-[var(--accent)] transition hover:bg-[var(--hover)]"
               onClick={makeFree}
-              title="脱离流式排版：可拖到页面任意坐标、缩放、调层级"
+              title="脱离流式排版：可拖到页面任意坐标、缩放、衬于文字下方或浮于文字上方（图文块会保留文字）"
             >
               自由排版
             </button>
