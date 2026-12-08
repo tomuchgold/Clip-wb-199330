@@ -121,6 +121,7 @@ pub fn run() {
             commands::bridge::bridge_export_html,
             commands::bridge::bridge_export_pdf,
             commands::bridge::bridge_export_docx,
+            commands::bridge::bridge_export_slideshow_tool,
             commands::bridge::bridge_copy_page_to_clipboard,
             commands::bridge::bridge_copy_page_as_rich_text,
             commands::platform::platform_open_main,
