@@ -261,6 +261,19 @@ function Workspace() {
     try {
       const page = pages.find((p) => p.id === currentPageId);
       const base = `${exportStamp()}-${APP_NAME}-${safeTitle(page?.title ?? "未命名")}`;
+
+      // 幻灯片工具：选一个文件夹作为输出目录（每块一张幻灯片）
+      if (format === "slideshow") {
+        const dir = await open({ directory: true, multiple: false, title: "选择幻灯片工具的输出文件夹" });
+        if (!dir || typeof dir !== "string") return;
+        const target = `${dir}/${base}-slides`;
+        const written = await bridgeApi.exportSlideshowTool(currentPageId, target);
+        window.alert(
+          `幻灯片工具已导出到文件夹：${written}\n\n双击其中的 index.html 用浏览器打开即可编辑 / 播放。\nreveal.js 已内置，完全离线可用。`,
+        );
+        return;
+      }
+
       const ext = format === "html" ? "html" : format === "docx" ? "docx" : "pdf";
       const label = format === "html" ? "HTML 文档" : format === "docx" ? "Word 文档" : "PDF 打印源";
       const path = await save({
@@ -523,6 +536,16 @@ function Workspace() {
                   }}
                 >
                   导出 Word (.docx)
+                </button>
+                <button
+                  className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
+                  onClick={() => {
+                    setShowMore(false);
+                    void exportAs("slideshow");
+                  }}
+                  title="导出可编辑的幻灯片工具文件夹（reveal.js 离线，一块一张）"
+                >
+                  导出幻灯片工具…
                 </button>
               </div>
             )}
