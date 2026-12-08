@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import AiMenu from "../../ai/AiMenu";
 import { isTsvTable, markdownToHtml } from "../markdown";
 import { useComposeStore } from "../store";
 import TsvTableEditor from "./TsvTableEditor";
@@ -51,6 +52,7 @@ export default function TextBlock({
   const [editing, setEditing] = useState(false);
   const [sel, setSel] = useState<{ s: number; e: number }>({ s: 0, e: 0 });
   const [menu, setMenu] = useState<null | "size" | "color" | "font">(null);
+  const [aiOpen, setAiOpen] = useState(false);
   const [style, setStyle] = useState<StylePatch>({ size: "16", color: "#0f172a", font: "" });
   /** TSV 表格块：默认显示真表格，点「源码」才回到文本编辑 */
   const [tableSource, setTableSource] = useState(false);
@@ -152,6 +154,24 @@ export default function TextBlock({
     });
   };
 
+  /** 把 AI 结果写回文本：replace 替换选区，insert 插到选区末尾 */
+  const applyAi = (aiText: string, mode: "replace" | "insert") => {
+    const { s, e } = sel;
+    const next = mode === "replace"
+      ? value.slice(0, s) + aiText + value.slice(e)
+      : value.slice(0, e) + aiText + value.slice(e);
+    setValue(next);
+    setAiOpen(false);
+    requestAnimationFrame(() => {
+      const target = ref.current;
+      if (!target) return;
+      target.focus();
+      const caret = mode === "replace" ? s + aiText.length : e + aiText.length;
+      target.setSelectionRange(caret, caret);
+      setSel({ s: caret, e: caret });
+    });
+  };
+
   const commit = () => {
     const prev = text ?? "";
     setTableSource(false);
@@ -220,6 +240,7 @@ export default function TextBlock({
     "min-w-7 rounded px-1.5 py-1 text-xs transition hover:bg-[var(--hover)] hover:text-[var(--head)]";
 
   return (
+    <>
     <div className="rounded-md border border-[var(--accent)] bg-[var(--input)] ring-2 ring-[var(--ring)]">
       {/* 格式工具条：点按钮不抢 textarea 焦点，选区保持 */}
       <div
@@ -308,6 +329,13 @@ export default function TextBlock({
 
         <span className="mx-1 h-3.5 w-px bg-[var(--line)]" />
         <button className={toolBtn} title="在当前位置插入表格" onClick={insertTable}>▦ 表格</button>
+        <button
+          className={`${toolBtn} text-[var(--accent)]`}
+          title="用 AI 润色 / 翻译 / 提炼选区文字"
+          onClick={() => setAiOpen(true)}
+        >
+          ✦ AI
+        </button>
         <span className="ml-auto text-[10px] text-[var(--dim)]">选中文字后点按钮套样式</span>
       </div>
 
@@ -355,5 +383,13 @@ export default function TextBlock({
         placeholder={"# 标题\n- 列表\n> 引用\n**粗体**"}
       />
     </div>
+    {aiOpen && (
+      <AiMenu
+        selection={value.slice(sel.s, sel.e) || value}
+        onClose={() => setAiOpen(false)}
+        onApply={applyAi}
+      />
+    )}
+    </>
   );
 }
