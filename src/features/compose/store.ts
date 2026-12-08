@@ -210,9 +210,15 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
     }
   },
   startBlankBlock: async () => {
-    const pageId = get().currentPageId;
-    if (!pageId) return null;
     try {
+      // 没有页面就先建一个：让「空页面点卡片直接写」在任何情况下都成立
+      let pageId = get().currentPageId;
+      if (!pageId) {
+        const page = await composeApi.createPage("未命名页面");
+        await get().loadPages();
+        await get().selectPage(page.id);
+        pageId = page.id;
+      }
       // 和 addTextAfter 一样：空格占位即可进入编辑，TextBlock 会在编辑态清掉它
       const created = await composeApi.createBlock(pageId, "text", " ", null);
       await get().refreshBlocks(pageId);
