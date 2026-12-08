@@ -493,7 +493,7 @@ fn render_tsv_table(text: &str) -> String {
 }
 
 /// 把文本块内的轻量 Markdown 标记渲染为 HTML 片段。
-fn render_markdown(text: &str) -> String {
+pub(crate) fn render_markdown(text: &str) -> String {
     if text.trim().is_empty() {
         return String::new();
     }
