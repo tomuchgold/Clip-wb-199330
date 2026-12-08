@@ -1,1 +1,1 @@
-export type ExportFormat = "html" | "pdf" | "docx";
+export type ExportFormat = "html" | "pdf" | "docx" | "slideshow";
