@@ -633,6 +633,24 @@ impl Exporter for DocxExporter {
                             MdBlock::Divider => body.push_str(&divider_para()),
                         }
                     }
+                    // 图文合并块：文字之后附上图片，避免 Word 导出丢图
+                    if let Some(rel) = block.image_path.as_deref() {
+                        if !rel.is_empty() {
+                            let rel_id = format!("rIdImg{}", pic_id);
+                            if let Some((drawing, name, bytes)) =
+                                image_payload(&ctx.app_data_dir, rel, pic_id, &rel_id).await?
+                            {
+                                body.push_str(&drawing);
+                                rels.push_str(&format!(
+                                    "<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{name}\"/>",
+                                    rid = rel_id,
+                                    name = name,
+                                ));
+                                media.push((name, bytes));
+                                pic_id += 1;
+                            }
+                        }
+                    }
                 }
                 BlockType::Image => {
                     if let Some(rel) = block.image_path.as_deref() {
