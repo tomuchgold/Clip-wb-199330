@@ -65,19 +65,21 @@ export default function ComposerCanvas({
     setTitleDraft(title);
   }, [title, currentPageId]);
 
+  const handleStartBlank = () => {
+    void startBlankBlock();
+  };
+
   if (!currentPageId) {
     return (
       <main className="flex-1 bg-[var(--bg)] p-10">
         <EmptyState
-          text={embedded ? "点击左侧原料，或新建页面开始创作" : "还没有页面，请在左侧创建一个"}
+          text="还没有页面，点这里直接开写"
+          hint="点一下新建页面并进入编辑（也可以点左侧原料）"
+          onClick={handleStartBlank}
         />
       </main>
     );
   }
-
-  const handleStartBlank = () => {
-    void startBlankBlock();
-  };
 
   const commitTitle = () => {
     const next = titleDraft.trim();
