@@ -193,7 +193,7 @@ export default function ComposerCanvas({
       tabIndex={-1}
     >
       <div
-        className={`page-surface mx-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-sm ${widthClass} ${
+        className={`page-surface relative isolate mx-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-sm ${widthClass} ${
           compact ? "p-6" : "p-8 md:p-10"
         }`}
       >
