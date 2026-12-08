@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>幻灯片工具</title>
+  <link rel="stylesheet" href="lib/reveal/reveal.css" />
+  <link id="themeLink" rel="stylesheet" href="lib/reveal/theme/black.css" />
+  <link rel="stylesheet" href="editor.css" />
+  <link id="customStyleLink" rel="stylesheet" href="" />
+</head>
+<body>
+  <!-- 顶部工具条 -->
+  <div id="toolbar">
+    <span class="brand">✦ 幻灯片工具</span>
+    <button id="btnPlay" class="primary">▶ 播放</button>
+    <button id="btnSave">保存编辑</button>
+    <button id="btnPack">打包单文件</button>
+    <button id="btnAddText">＋ 文字页</button>
+    <span class="spacer"></span>
+    <span class="hint">F5 / Ctrl+Enter 播放 · Esc 退出播放</span>
+  </div>
+
+  <!-- 编辑模式三栏 -->
+  <div id="editor">
+    <aside id="slideList">
+      <h3>幻灯片页</h3>
+      <div class="items"></div>
+    </aside>
+
+    <div id="stageWrap">
+      <div id="stage"></div>
+    </div>
+
+    <aside id="settings">
+      <h3>设置</h3>
+
+      <div class="group">
+        <label>演示标题</label>
+        <input type="text" id="setTitle" placeholder="幻灯片标题" />
+      </div>
+
+      <div class="group">
+        <label>主题</label>
+        <select id="themeSelect">
+          <option value="black">black</option>
+          <option value="white">white</option>
+          <option value="solarized">solarized</option>
+          <option value="moon">moon</option>
+          <option value="serif">serif</option>
+          <option value="simple">simple</option>
+          <option value="sky">sky</option>
+          <option value="beige">beige</option>
+          <option value="night">night</option>
+          <option value="league">league</option>
+          <option value="dracula">dracula</option>
+        </select>
+        <label>转场特效</label>
+        <select id="setTransition">
+          <option value="slide">slide</option>
+          <option value="fade">fade</option>
+          <option value="convex">convex</option>
+          <option value="concave">concave</option>
+          <option value="zoom">zoom</option>
+          <option value="none">none</option>
+        </select>
+        <div class="apply">切换后进入播放模式生效</div>
+      </div>
+
+      <div class="group">
+        <label>自动播放间隔（秒，0 = 不自动）</label>
+        <input type="number" id="setInterval" min="0" max="120" step="1" value="4" />
+        <label class="toggle"><input type="checkbox" id="setLoop" /> 末页循环</label>
+        <label class="toggle"><input type="checkbox" id="setFull" /> 播放时全屏</label>
+      </div>
+
+      <div class="group">
+        <details class="summary">
+          <summary>▸ 自定义 CSS</summary>
+          <textarea id="customCss" placeholder="/* 你的样式 */"></textarea>
+        </details>
+        <details class="summary">
+          <summary>▸ 自定义 JS</summary>
+          <textarea id="customJs" placeholder="/* 参数 Reveal 为演示实例 */"></textarea>
+        </details>
+        <p class="apply">还可在 plugins/ 目录放入任意 .js / .css 扩展工具。</p>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 播放模式 -->
+  <div id="playerMode">
+    <button id="exitPlayer">✕ 退出播放 (Esc)</button>
+    <div class="reveal">
+      <div class="slides" id="playerDeck"></div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- reveal.js 用 UMD 版（挂 window.Reveal），可从 file:// 直接打开，不受 ESM/CORS 限制 -->
+  <script src="lib/reveal/reveal.js"></script>
+  <script src="slides-data.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>
