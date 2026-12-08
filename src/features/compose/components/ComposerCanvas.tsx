@@ -35,6 +35,7 @@ export default function ComposerCanvas({
     preview,
     loadPages,
     addTextAfter,
+    startBlankBlock,
     renamePage,
     reorder,
     refreshBlocks,
@@ -73,6 +74,10 @@ export default function ComposerCanvas({
       </main>
     );
   }
+
+  const handleStartBlank = () => {
+    void startBlankBlock();
+  };
 
   const commitTitle = () => {
     const next = titleDraft.trim();
@@ -222,7 +227,11 @@ export default function ComposerCanvas({
         {preview ? (
           <div className="relative" style={freeMinHeight ? { minHeight: freeMinHeight } : undefined}>
             {blocks.length === 0 ? (
-              <EmptyState text="这一页还没有内容" />
+              <EmptyState
+                text="这一页还没有内容"
+                hint="点这里直接开写（也可点左侧原料插入）"
+                onClick={handleStartBlank}
+              />
             ) : (
               <>
                 {flowBlocks.map((b) => (
@@ -247,9 +256,11 @@ export default function ComposerCanvas({
                     <EmptyState
                       text={
                         embedded
-                          ? "点左侧原料插入，或直接 Ctrl+V 粘贴"
-                          : "从素材库插入内容，开始创作"
+                          ? "这一页还是空的，点这里直接开写"
+                          : "这一页还是空的，点这里直接开写"
                       }
+                      hint="没原料也能写：点一下就会出现可编辑的卡片"
+                      onClick={handleStartBlank}
                     />
                   ) : (
                     flowBlocks.map((block, i) => (
