@@ -1,5 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { markdownToHtml } from "../markdown";
 import { composeApi } from "../api";
 import type { Block } from "../types";
 
@@ -85,87 +86,105 @@ export default function FreeLayerImage({
 
   if (!block.imagePath) return null;
 
+  const behindText = z + 10 < 0;
+
   return (
-    <div
-      data-free-block={block.id}
-      className="group/free absolute rounded-md border-2 border-transparent transition-colors hover:border-[var(--accent)]"
-      style={{
-        left: box.x,
-        top: box.y,
-        width: box.w,
-        // 流式文字层 z-index 为 0；自由层默认 z=0 → 10，负数可沉到文字下面
-        zIndex: z + 10,
-      }}
-    >
-      {!readonly && (
-      <div className="flex items-center gap-1 rounded-t-sm bg-[var(--panel2)] px-1.5 py-0.5 text-[10px] text-[var(--dim)] opacity-0 transition group-hover/free:opacity-100">
-        <span
-          className={drag.current ? "cursor-grabbing" : "cursor-move"}
+    <>
+      {/* 图片层：z 决定衬底 / 浮面。衬底时半透明，文字才压得住、看得清。 */}
+      <div
+        data-free-block={block.id}
+        className="group/free absolute rounded-md border-2 border-transparent"
+        style={{
+          left: box.x,
+          top: box.y,
+          width: box.w,
+          zIndex: z + 10,
+        }}
+      >
+        <img
+          src={convertFileSrc(block.imagePath)}
+          alt="自由层图片"
+          draggable={false}
+          style={{ opacity: behindText ? 0.82 : 1 }}
+          className="block w-full cursor-move rounded-sm border border-[var(--line)] bg-[var(--panel2)] object-contain shadow-lg"
           onPointerDown={(e) => start("move", e)}
           onPointerMove={move}
           onPointerUp={finish}
           onPointerCancel={finish}
-          title="按住拖动，可放到页面任意位置"
-        >
-          ✥ 拖动
-        </span>
-        {!readonly && (
-          <>
-            <button className="rounded px-1 hover:bg-[var(--hover)] hover:text-[var(--head)]" onClick={() => shiftZ(50)} title="置顶">
-              ⇈ 顶
-            </button>
-            <button className="rounded px-1 hover:bg-[var(--hover)] hover:text-[var(--head)]" onClick={() => shiftZ(zRef.current + 1)} title="上移一层">
-              ↑
-            </button>
-            <button className="rounded px-1 hover:bg-[var(--hover)] hover:text-[var(--head)]" onClick={() => shiftZ(zRef.current - 1)} title="下移一层">
-              ↓
-            </button>
-            <button className="rounded px-1 hover:bg-[var(--hover)] hover:text-[var(--head)]" onClick={() => shiftZ(-50)} title="置底（沉到文字下面）">
-              ⇊ 底
-            </button>
-            <button
-              className="rounded px-1 hover:bg-[var(--hover)] hover:text-[var(--head)]"
-              onClick={() => save(boxRef.current, zRef.current, false)}
-              title="回到流式排版"
-            >
-              归位
-            </button>
-            <button
-              className="rounded px-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
-              onClick={() => {
-                void composeApi.deleteBlock(block.id).then(onChanged);
-              }}
-              title="删除此图片块"
-            >
-              删除
-            </button>
-          </>
+        />
+        {/* 图文合并块进自由层时保留文字，避免旧数据文字消失 */}
+        {block.contentText?.trim() && (
+          <div
+            className="md-preview mt-1 rounded-sm bg-[var(--panel)]/90 px-2 py-1 text-[13px] leading-6 text-[var(--text)]"
+            dangerouslySetInnerHTML={{ __html: markdownToHtml(block.contentText) }}
+          />
         )}
-        <span className="ml-auto font-mono">z={z}{saving ? " · 保存中" : ""}</span>
+        {!readonly && (
+          <div
+            className="absolute -bottom-1.5 -right-1.5 h-4 w-4 cursor-nwse-resize rounded-sm border border-[var(--panel)] bg-[var(--accent)]"
+            onPointerDown={(e) => start("resize", e)}
+            onPointerMove={move}
+            onPointerUp={finish}
+            onPointerCancel={finish}
+            title="拖动缩放宽度"
+          />
+        )}
       </div>
-      )}
 
-      <img
-        src={convertFileSrc(block.imagePath)}
-        alt="自由层图片"
-        draggable={false}
-        className="block w-full rounded-sm border border-[var(--line)] bg-[var(--panel2)] object-contain shadow-lg"
-        onPointerDown={(e) => start("move", e)}
-        onPointerMove={move}
-        onPointerUp={finish}
-        onPointerCancel={finish}
-      />
-
+      {/*
+        工具栏独立成层，z-index 固定 60：即使图片沉到文字下方，
+        控件仍浮在最上面，随时能把它拖回来 / 切回浮面。
+      */}
       {!readonly && (
         <div
-          className="absolute -bottom-1.5 -right-1.5 h-4 w-4 cursor-nwse-resize rounded-sm border border-[var(--panel)] bg-[var(--accent)] opacity-0 transition group-hover/free:opacity-100"
-          onPointerDown={(e) => start("resize", e)}
-          onPointerMove={move}
-          onPointerUp={finish}
-          onPointerCancel={finish}
-          title="拖动缩放宽度"
-        />
+          className="absolute flex items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--panel)] px-1.5 py-0.5 text-[10px] text-[var(--dim)] shadow-lg"
+          style={{ left: box.x, top: Math.max(0, box.y - 26), zIndex: 60 }}
+        >
+          <span
+            className={drag.current ? "cursor-grabbing" : "cursor-move"}
+            onPointerDown={(e) => start("move", e)}
+            onPointerMove={move}
+            onPointerUp={finish}
+            onPointerCancel={finish}
+            title="按住拖动，可放到页面任意位置"
+          >
+            ✥ 拖动
+          </span>
+          <button
+            className={`rounded px-1.5 py-0.5 hover:bg-[var(--hover)] hover:text-[var(--head)] ${!behindText ? "bg-[var(--accent)] text-white" : ""}`}
+            onClick={() => shiftZ(20)}
+            title="浮于文字上方：图片盖住文字"
+          >
+            ⬆ 字上方
+          </button>
+          <button
+            className={`rounded px-1.5 py-0.5 hover:bg-[var(--hover)] hover:text-[var(--head)] ${behindText ? "bg-[var(--accent)] text-white" : ""}`}
+            onClick={() => shiftZ(-20)}
+            title="衬于文字下方：文字盖住图片，图片自动半透明"
+          >
+            ⬇ 字下方
+          </button>
+          <button
+            className="rounded px-1 hover:bg-[var(--hover)] hover:text-[var(--head)]"
+            onClick={() => save(boxRef.current, zRef.current, false)}
+            title="回到流式排版"
+          >
+            归位
+          </button>
+          <button
+            className="rounded px-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
+            onClick={() => {
+              void composeApi.deleteBlock(block.id).then(onChanged);
+            }}
+            title="删除此图片块"
+          >
+            删除
+          </button>
+          <span className="ml-auto font-mono">
+            {behindText ? "字下" : "字上"}{saving ? " · 保存中" : ""}
+          </span>
+        </div>
       )}
-    </div>
+    </>
   );
 }
