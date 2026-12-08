@@ -95,19 +95,22 @@ async fn media_data_uri(app_data_dir: &Path, relative: &str) -> AppResult<Option
     )))
 }
 
-/// 自由层图片的绝对定位样式；与前端 FreeLayerImage 的坐标 / 层级规则一致。
+/// 自由层图片的绝对定位样式；与前端 FreeLayerImage 的坐标 / 层级 / 透明度规则一致。
 fn free_layer_style(block: &Block) -> String {
     let w = if block.pos_w > 0.0 {
         format!("width:{:.0}px;", block.pos_w)
     } else {
         String::new()
     };
+    // 衬于文字下方时（z+10 < 0）半透明，与编辑器里看到的一致。
+    let opacity = if block.pos_z + 10 < 0 { "opacity:.82;" } else { "" };
     format!(
-        "position:absolute;left:{:.0}px;top:{:.0}px;{}z-index:{};",
+        "position:absolute;left:{:.0}px;top:{:.0}px;{}z-index:{};{}",
         block.pos_x,
         block.pos_y,
         w,
-        block.pos_z + 10
+        block.pos_z + 10,
+        opacity
     )
 }
 
@@ -201,6 +204,14 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
                                 data-x=(block.pos_x) data-y=(block.pos_y)
                                 data-w=(block.pos_w) data-z=(block.pos_z) {
                                 img src=(src) alt="自由层图片";
+                                // 图文合并块进自由层时保留文字
+                                @if let Some(text) = block.content_text.as_deref() {
+                                    @if !text.trim().is_empty() {
+                                        div class="free-text" {
+                                            (maud::PreEscaped(render_markdown(text)))
+                                        }
+                                    }
+                                }
                             }
                         } @else if block.image_path.is_some() {
                             p class="block note" { "（自由层图片过大，未内嵌）" }
