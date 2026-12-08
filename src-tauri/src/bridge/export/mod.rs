@@ -1,6 +1,7 @@
 pub mod docx;
 pub mod html;
 pub mod pdf;
+pub mod slideshow;
 
 use crate::compose::types::{Block, Page};
 use crate::error::AppResult;
