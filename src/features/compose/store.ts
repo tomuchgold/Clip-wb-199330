@@ -195,8 +195,8 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
     const index = blocks.findIndex((b) => b.id === id);
     if (index < 0) return null;
     try {
-      // 后端要求文本非空，用单个空格占位
-      const created = await composeApi.createBlock(pageId, "text", " ", null);
+      // 后端已允许空文本块；空内容即可进入编辑，TextBlock 失焦时会删掉仍为空的块
+      const created = await composeApi.createBlock(pageId, "text", "", null);
       // createBlock 插到末尾，移动到目标块之后（底层命令接收目标 index）
       const targetIndex = index + 1;
       if (targetIndex < blocks.length + 1) {
@@ -219,8 +219,8 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
         await get().selectPage(page.id);
         pageId = page.id;
       }
-      // 和 addTextAfter 一样：空格占位即可进入编辑，TextBlock 会在编辑态清掉它
-      const created = await composeApi.createBlock(pageId, "text", " ", null);
+      // 直接建空文本块进入编辑：不再用空格占位（空格会被后端 trim 判空而拒绝）。
+      const created = await composeApi.createBlock(pageId, "text", "", null);
       await get().refreshBlocks(pageId);
       get().requestEdit(created.id);
       return created.id;
