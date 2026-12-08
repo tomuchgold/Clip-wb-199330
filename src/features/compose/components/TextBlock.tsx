@@ -73,12 +73,16 @@ export default function TextBlock({
 
   useEffect(() => {
     if (!editing || forceSource) return;
-    const el = ref.current;
-    if (!el) return;
     if (!value.trim()) setValue("");
-    el.focus();
-    const end = el.value.length;
-    el.setSelectionRange(end, end);
+    // 等 DOM 用清空后的值重渲染完再聚焦，否则光标停在空格后面
+    const raf = requestAnimationFrame(() => {
+      const el = ref.current;
+      if (!el) return;
+      el.focus();
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+    });
+    return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, forceSource]);
 
