@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Modal from "../../shared/ui/Modal";
 import { aiApi } from "./api";
 import { loadAiConfig } from "./settings";
-import { AI_ACTIONS, type AiActionKey, type AiConfig } from "./types";
+import { AI_ACTIONS, isConfigured, providerPreset, type AiActionKey, type AiConfig } from "./types";
 
 /**
  * 选区 AI：给定选区文本，弹出动作菜单 → 调 AI → 结果可复制/插入/替换。
@@ -28,7 +28,8 @@ export default function AiMenu({
     void loadAiConfig().then(setCfg);
   }, []);
 
-  const configured = Boolean(cfg && cfg.baseUrl.trim() && cfg.apiKey.trim() && cfg.model.trim());
+  const configured = Boolean(cfg && isConfigured(cfg));
+  const activeName = cfg ? providerPreset(cfg.active).name : "AI";
 
   const run = async (action: AiActionKey) => {
     if (!cfg) return;
@@ -58,13 +59,19 @@ export default function AiMenu({
   return (
     <Modal open title="AI 处理选区" onClose={onClose}>
       <div className="flex max-h-[70vh] flex-col gap-3 text-sm">
+        <div className="flex items-center justify-between text-xs text-[var(--dim)]">
+          <span>当前服务商</span>
+          <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[var(--accent)]">
+            {activeName}
+          </span>
+        </div>
         <div className="max-h-24 overflow-y-auto rounded-md bg-[var(--input)] px-2 py-1.5 text-xs text-[var(--dim)]">
           {selection.trim() || "（未选中文字，将处理当前块内容）"}
         </div>
 
         {!configured && (
           <p className="rounded-md bg-[var(--accent-soft)] px-2 py-1.5 text-xs text-[var(--accent)]">
-            尚未配置 AI。请先到「设置 → AI」填写 Base URL、API Key 和模型。
+            尚未配置 AI。请点顶栏的 ✦ AI 按钮，选择服务商并填写 Key 和模型。
           </p>
         )}
 
