@@ -49,6 +49,8 @@ type ComposeStore = {
   addDivider: () => Promise<void>;
   insertTemplate: (template: TemplateKey) => Promise<number | null>;
   addTextAfter: (id: number) => Promise<number | null>;
+  /** 空页面直接开写：建一个空格文本块并进入编辑（无需先有原料） */
+  startBlankBlock: () => Promise<number | null>;
   mergeBlocks: (ids: number[]) => Promise<void>;
   updateText: (id: number, text: string) => Promise<void>;
   deleteBlock: (id: number) => Promise<void>;
@@ -201,6 +203,20 @@ export const useComposeStore = create<ComposeStore>((set, get) => ({
         await composeApi.reorder(pageId, created.id, targetIndex);
       }
       await get().refreshBlocks(pageId);
+      return created.id;
+    } catch (error) {
+      console.error(error);
+      return null;
+    }
+  },
+  startBlankBlock: async () => {
+    const pageId = get().currentPageId;
+    if (!pageId) return null;
+    try {
+      // 和 addTextAfter 一样：空格占位即可进入编辑，TextBlock 会在编辑态清掉它
+      const created = await composeApi.createBlock(pageId, "text", " ", null);
+      await get().refreshBlocks(pageId);
+      get().requestEdit(created.id);
       return created.id;
     } catch (error) {
       console.error(error);
