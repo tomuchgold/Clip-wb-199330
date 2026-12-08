@@ -379,6 +379,14 @@ impl BridgeService {
         Ok(output.to_string_lossy().to_string())
     }
 
+    /// 导出幻灯片工具文件夹：当前页每块一张幻灯片。
+    pub async fn export_slideshow_tool(&self, page_id: i64, output: &Path) -> AppResult<String> {
+        let page = self.page(page_id).await?;
+        let blocks = self.list_blocks(page_id).await?;
+        super::export::slideshow::export_tool(&page, &blocks, &self.ctx(), output).await?;
+        Ok(output.to_string_lossy().to_string())
+    }
+
     pub async fn export_docx(&self, page_id: i64, output: &Path) -> AppResult<String> {
         let page = self.page(page_id).await?;
         let blocks = self.list_blocks(page_id).await?;
