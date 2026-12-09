@@ -24,6 +24,23 @@ const INDEX_HTML: &str = include_str!("templates/tool/index.html");
 const EDITOR_JS: &str = include_str!("templates/tool/editor.js");
 const EDITOR_CSS: &str = include_str!("templates/tool/editor.css");
 
+/// 6 款动画库：(相对路径, 字节)。UMD/IIFE，file:// 可直接加载。
+const ANIM_FILES: &[(&str, &[u8])] = &[
+    ("animate.min.css", include_bytes!("templates/tool/anim/animate.min.css")),
+    ("gsap.min.js", include_bytes!("templates/tool/anim/gsap.min.js")),
+    ("anime.min.js", include_bytes!("templates/tool/anim/anime.min.js")),
+    ("confetti.browser.min.js", include_bytes!("templates/tool/anim/confetti.browser.min.js")),
+    ("typed.umd.js", include_bytes!("templates/tool/anim/typed.umd.js")),
+    ("particles.min.js", include_bytes!("templates/tool/anim/particles.min.js")),
+];
+
+/// Python 保存助手与跨平台启动脚本。
+const SAVE_SERVER_PY: &str = include_str!("templates/tool/save_server.py");
+const START_BAT: &str = include_str!("templates/tool/启动保存服务.bat");
+const START_SH: &str = include_str!("templates/tool/启动保存服务.sh");
+const PLUGINS_MANIFEST: &str = include_str!("templates/tool/plugins/manifest.js");
+const PLUGINS_README: &str = include_str!("templates/tool/plugins/README.txt");
+
 /// reveal.js 资源：(相对路径, 字节)。编译进二进制，开发/生产一致。
 const REVEAL_FILES: &[(&str, &[u8])] = &[
     ("reveal.js", include_bytes!("templates/tool/reveal/reveal.js")),
@@ -65,6 +82,8 @@ struct Slide {
     transition: String,
     /// 演讲者备注（工具端可改）
     notes: String,
+    /// 该页入场动画（animate.css 名称，工具端可改）
+    enter_anim: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -75,12 +94,44 @@ struct FreeGeom {
     z: i64,
 }
 
+/// 全局动画特效配置（工具端可视化设置）。
+#[derive(Debug, Clone, Serialize)]
+struct FxConfig {
+    /// 全局默认入场动画（animate.css 名称）
+    enter: String,
+    /// 逐段浮现：fade / rise / zoom / 空
+    highlight: String,
+    /// 打字机速度：fast / normal / slow / 空
+    typed: String,
+    /// 粒子背景开关
+    particles: bool,
+    /// 粒子密度
+    #[serde(rename = "particlesDensity")]
+    particles_density: u32,
+    /// 末页撒花开关
+    confetti: bool,
+}
+
+impl Default for FxConfig {
+    fn default() -> Self {
+        FxConfig {
+            enter: String::new(),
+            highlight: String::new(),
+            typed: String::new(),
+            particles: false,
+            particles_density: 70,
+            confetti: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 struct SlidesData {
     title: String,
     theme: String,
     auto_slide: u32,
     loop_slides: bool,
+    fx: FxConfig,
     slides: Vec<Slide>,
 }
 
@@ -187,6 +238,8 @@ pub async fn export_tool(
     tokio::fs::create_dir_all(&assets_dir).await?;
     let lib_dir = output_dir.join("lib").join("reveal");
     tokio::fs::create_dir_all(&lib_dir).await?;
+    let anim_dir = output_dir.join("lib").join("anim");
+    tokio::fs::create_dir_all(&anim_dir).await?;
 
     // 逐块生成 slide
     let mut slides = Vec::with_capacity(blocks.len());
@@ -237,6 +290,7 @@ pub async fn export_tool(
             free,
             transition: String::new(),
             notes: String::new(),
+            enter_anim: String::new(),
         });
     }
 
@@ -249,6 +303,7 @@ pub async fn export_tool(
         theme: "black".to_string(),
         auto_slide: 0,
         loop_slides: false,
+        fx: FxConfig::default(),
         slides,
     };
     let json = serde_json::to_string(&data)
@@ -271,14 +326,31 @@ pub async fn export_tool(
         tokio::fs::write(&dest, bytes).await?;
     }
 
-    // 用户自定义插件目录（放个说明，引导外挂）
+    // 写出 6 款动画库
+    for (name, bytes) in ANIM_FILES {
+        tokio::fs::write(anim_dir.join(name), bytes).await?;
+    }
+
+    // 写出 Python 保存助手与启动脚本
+    tokio::fs::write(output_dir.join("save_server.py"), SAVE_SERVER_PY).await?;
+    tokio::fs::write(output_dir.join("启动保存服务.bat"), START_BAT).await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tokio::fs::write(output_dir.join("启动保存服务.sh"), START_SH).await?;
+        let sh_path = output_dir.join("启动保存服务.sh");
+        let mut perms = tokio::fs::metadata(&sh_path).await?.permissions();
+        perms.set_mode(0o755);
+        tokio::fs::set_permissions(&sh_path, perms).await?;
+    }
+    #[cfg(not(unix))]
+    tokio::fs::write(output_dir.join("启动保存服务.sh"), START_SH).await?;
+
+    // 用户自定义插件目录：清单 + 说明
     let plugins_dir = output_dir.join("plugins");
     tokio::fs::create_dir_all(&plugins_dir).await?;
-    tokio::fs::write(
-        plugins_dir.join("README.txt"),
-        "把自定义 .js / .css 放这里，工具启动时会自动加载。\n例如：my-effect.js、my-style.css\n",
-    )
-    .await?;
+    tokio::fs::write(plugins_dir.join("manifest.js"), PLUGINS_MANIFEST).await?;
+    tokio::fs::write(plugins_dir.join("README.txt"), PLUGINS_README).await?;
 
     Ok(())
 }
@@ -295,6 +367,20 @@ mod tests {
         for (_, bytes) in REVEAL_FILES {
             assert!(!bytes.is_empty(), "内嵌资源不应为空");
         }
+    }
+
+    #[test]
+    fn anim_files_embedded() {
+        assert_eq!(ANIM_FILES.len(), 6, "应内嵌 6 款动画库");
+        for name in ["animate.min.css", "gsap.min.js", "anime.min.js",
+                     "confetti.browser.min.js", "typed.umd.js", "particles.min.js"] {
+            assert!(ANIM_FILES.iter().any(|(p, _)| *p == name), "缺少动画库 {name}");
+        }
+        for (_, bytes) in ANIM_FILES {
+            assert!(!bytes.is_empty(), "动画库不应为空");
+        }
+        assert!(SAVE_SERVER_PY.contains("http.server"), "保存助手应只依赖标准库");
+        assert!(SAVE_SERVER_PY.contains("/save"), "保存助手应有 /save 接口");
     }
 
     #[test]
@@ -346,6 +432,7 @@ mod tests {
             theme: "black".into(),
             auto_slide: 4000,
             loop_slides: true,
+            fx: FxConfig::default(),
             slides: vec![Slide {
                 id: 1,
                 title: "A".into(),
@@ -356,11 +443,14 @@ mod tests {
                 free: None,
                 transition: String::new(),
                 notes: String::new(),
+                enter_anim: String::new(),
             }],
         };
         let json = serde_json::to_string(&data).unwrap();
         assert!(json.contains("\"slides\""));
         assert!(json.contains("auto_slide"));
+        assert!(json.contains("\"fx\""));
+        assert!(json.contains("particlesDensity"));
     }
 
     /// 真实导出一次：验证文件夹结构完整、每块一张 slide、reveal 资源写出。
@@ -422,6 +512,17 @@ mod tests {
         assert!(out.join("lib/reveal/reveal.css").exists());
         assert!(out.join("lib/reveal/theme/black.css").exists());
         assert!(out.join("lib/reveal/plugin/notes.js").exists());
+        // 6 款动画库
+        for f in ["animate.min.css", "gsap.min.js", "anime.min.js",
+                  "confetti.browser.min.js", "typed.umd.js", "particles.min.js"] {
+            assert!(out.join("lib/anim").join(f).exists(), "缺少动画库 {f}");
+        }
+        // Python 保存助手与启动脚本
+        assert!(out.join("save_server.py").exists());
+        assert!(out.join("启动保存服务.bat").exists());
+        assert!(out.join("启动保存服务.sh").exists());
+        // 插件目录
+        assert!(out.join("plugins/manifest.js").exists());
         assert!(out.join("plugins/README.txt").exists());
         // 数据：3 个文本块（分隔线被跳过），顺序正确
         let data_js = tokio::fs::read_to_string(out.join("slides-data.js")).await.unwrap();
