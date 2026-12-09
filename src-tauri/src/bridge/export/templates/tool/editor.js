@@ -98,7 +98,9 @@
     $$(".slide-item", box).forEach(function (el) {
       el.addEventListener("click", function (e) {
         var act = e.target.getAttribute("data-act");
-        var gid = el.getAttribute("data-gid");
+        var gidRaw = el.getAttribute("data-gid");
+        // data-* 属性一律是字符串；必须转回数字才能和 slides[].group_id 严格比较
+        var gid = gidRaw != null && gidRaw !== "" ? Number(gidRaw) : null;
         var i = el.getAttribute("data-i") != null ? +el.getAttribute("data-i") : -1;
         if (act === "fold") { collapsed[gid] = !collapsed[gid]; renderList(); return; }
         if (act === "up") { moveGroup(gid, -1); return; }
@@ -108,7 +110,13 @@
         if (act === "merge") { mergeWithPrev(i); return; }
         if (el.classList.contains("add-sub")) { addSub(gid); return; }
         // 点组头：跳到该组第一个子页
-        if (i < 0) { i = groupIndices().filter(function (g) { return slides[g[0]].group_id === gid; })[0][0]; }
+        if (i < 0) {
+          var targetGroup = groupIndices().filter(function (g) {
+            return slides[g[0]].group_id === gid;
+          })[0];
+          if (!targetGroup) return;
+          i = targetGroup[0];
+        }
         syncFromStage();
         current = i;
         collapsed[gid] = false;
