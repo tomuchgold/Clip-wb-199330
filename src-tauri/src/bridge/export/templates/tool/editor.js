@@ -26,33 +26,177 @@
     toastTimer = setTimeout(function () { t.classList.remove("show"); }, 2200);
   }
 
-  /* ---------- 幻灯片列表 ---------- */
+  /* ---------- 分组（垂直堆叠）辅助 ----------
+   * slides 仍是扁平数组，group_id 相同的连续元素属于同一组（一个源块切出的子页）。
+   * 老数据没有 group_id：把每个元素的 group_id 补成唯一值（视为独立单页组）。
+   */
+  var nextGroupId = 1;
+  function normalizeGroups() {
+    var used = {};
+    slides.forEach(function (s) {
+      if (s.group_id == null) s.group_id = nextGroupId++;
+      used[s.group_id] = true;
+    });
+  }
+  function groupOf(index) {
+    var gid = slides[index].group_id;
+    return slides.map(function (s, i) { return s.group_id === gid ? i : -1; })
+      .filter(function (i) { return i >= 0; });
+  }
+  function groupIndices() {
+    // 按首次出现顺序返回每组的索引数组
+    var seen = {}, groups = [];
+    slides.forEach(function (s, i) {
+      if (!seen[s.group_id]) { seen[s.group_id] = true; groups.push(groupOf(i)); }
+    });
+    return groups;
+  }
+  var collapsed = {}; // group_id -> 是否折叠
+
+  /* ---------- 幻灯片列表（按组，支持折叠子页） ---------- */
   function renderList() {
     var box = $("#slideList .items");
-    box.innerHTML = slides.map(function (s, i) {
-      var icon = s.image ? "🖼" : "📝";
-      var anim = (s.enter_anim || (data.fx && data.fx.enter) || "") ? " ✦" : "";
-      return '<div class="slide-item' + (i === current ? " active" : "") + '" data-i="' + i + '">' +
-        '<span class="num">' + (i + 1) + "</span>" +
+    var groups = groupIndices();
+    var html = [];
+    groups.forEach(function (idx) {
+      var g = slides[idx[0]];
+      var gid = g.group_id;
+      var isCollapsed = !!collapsed[gid];
+      var hasSub = idx.length > 1;
+      var icon = g.image ? "🖼" : "📝";
+      var anim = (g.enter_anim || (data.fx && data.fx.enter) || "") ? " ✦" : "";
+      // 组头
+      html.push('<div class="slide-item group-head' + (idx.indexOf(current) >= 0 ? " active" : "") +
+        '" data-gid="' + gid + '">' +
+        '<span class="num">' + (idx[0] + 1) + "</span>" +
+        (hasSub ? '<span class="fold" data-act="fold">' + (isCollapsed ? "▸" : "▾") + "</span>" : '<span class="fold-sp"></span>') +
         '<span class="mini">' + icon + "</span>" +
-        '<span class="ttl" title="' + esc(s.title) + '">' + esc(s.title) + anim + "</span>" +
-        '<span class="mv" data-act="up" title="上移">↑</span>' +
-        '<span class="mv" data-act="down" title="下移">↓</span>' +
-        '<span class="del" data-act="del" title="删除">✕</span>' +
-        "</div>";
-    }).join("");
+        '<span class="ttl" title="' + esc(g.title) + '">' + esc(g.title) + anim +
+        (hasSub ? ' <span class="badge">' + idx.length + '页</span>' : "") + "</span>" +
+        '<span class="mv" data-act="up" title="整组上移">↑</span>' +
+        '<span class="mv" data-act="down" title="整组下移">↓</span>' +
+        '<span class="del" data-act="del" title="删除整组">✕</span>' +
+        "</div>");
+      // 展开时显示子页
+      if (hasSub && !isCollapsed) {
+        idx.forEach(function (i, si) {
+          var sub = slides[i];
+          html.push('<div class="slide-item sub-item' + (i === current ? " active" : "") +
+            '" data-i="' + i + '" style="padding-left:26px">' +
+            '<span class="num">' + (si + 1) + "." + (i + 1) + "</span>" +
+            '<span class="ttl" title="' + esc(sub.title) + '">' + esc(sub.title) + "</span>" +
+            '<span class="mv" data-act="merge" title="与上一子页合并">⊕</span>' +
+            '<span class="del" data-act="delsub" title="删除该子页">✕</span>' +
+            "</div>");
+        });
+        html.push('<div class="slide-item add-sub" data-gid="' + gid + '" title="在此组末尾加一页">' +
+          '<span class="num">＋</span><span class="ttl">加子页</span></div>');
+      }
+    });
+    box.innerHTML = html.join("");
+
     $$(".slide-item", box).forEach(function (el) {
       el.addEventListener("click", function (e) {
-        var i = +el.getAttribute("data-i");
         var act = e.target.getAttribute("data-act");
-        if (act === "del") { delSlide(i); return; }
-        if (act === "up") { moveSlide(i, -1); return; }
-        if (act === "down") { moveSlide(i, 1); return; }
-        current = i;
+        var gid = el.getAttribute("data-gid");
+        var i = el.getAttribute("data-i") != null ? +el.getAttribute("data-i") : -1;
+        if (act === "fold") { collapsed[gid] = !collapsed[gid]; renderList(); return; }
+        if (act === "up") { moveGroup(gid, -1); return; }
+        if (act === "down") { moveGroup(gid, 1); return; }
+        if (act === "del") { delGroup(gid); return; }
+        if (act === "delsub") { delSub(i); return; }
+        if (act === "merge") { mergeWithPrev(i); return; }
+        if (el.classList.contains("add-sub")) { addSub(gid); return; }
+        // 点组头：跳到该组第一个子页
+        if (i < 0) { i = groupIndices().filter(function (g) { return slides[g[0]].group_id === gid; })[0][0]; }
         syncFromStage();
+        current = i;
+        collapsed[gid] = false;
         renderList(); renderStage(); loadFxIntoPanel();
       });
     });
+  }
+
+  function delGroup(gid) {
+    var idx = groupIndices().filter(function (g) { return slides[g[0]].group_id === gid; })[0];
+    if (!idx) return;
+    if (groupIndices().length <= 1) { toast("至少保留一组幻灯片"); return; }
+    var removeSet = {};
+    idx.forEach(function (i) { removeSet[i] = true; });
+    slides = slides.filter(function (_, i) { return !removeSet[i]; });
+    data.slides = slides;
+    current = Math.min(current, slides.length - 1);
+    renderList(); renderStage();
+  }
+
+  function moveGroup(gid, dir) {
+    var groups = groupIndices();
+    var gi = groups.findIndex(function (g) { return slides[g[0]].group_id === gid; });
+    var gj = gi + dir;
+    if (gj < 0 || gj >= groups.length) return;
+    // 交换两组（各占连续索引段）
+    var a = groups[gi], b = groups[gj];
+    var before = slides.slice(0, a[0]);
+    var mid1 = a.map(function (i) { return slides[i]; });
+    var between = slides.slice(a[a.length - 1] + 1, b[0]);
+    var mid2 = b.map(function (i) { return slides[i]; });
+    var after = slides.slice(b[b.length - 1] + 1);
+    slides = before.concat(mid2, between, mid1, after);
+    data.slides = slides;
+    renderList(); renderStage();
+  }
+
+  function delSub(i) {
+    var idx = groupOf(i);
+    if (idx.length <= 1) { toast("这一组只剩一页，请用整组删除"); return; }
+    slides.splice(i, 1);
+    // 重排该组的 sub_index / sub_count
+    reindexGroup(idx[0]);
+    data.slides = slides;
+    current = Math.min(current, slides.length - 1);
+    renderList(); renderStage();
+  }
+
+  function reindexGroup(sampleIndex) {
+    var idx = groupOf(sampleIndex);
+    idx.forEach(function (i, si) {
+      slides[i].sub_index = si;
+      slides[i].sub_count = idx.length;
+      var base = slides[idx[0]].title.replace(/（\d+\/\d+）$/, "");
+      slides[i].title = idx.length > 1 ? base + "（" + (si + 1) + "/" + idx.length + "）" : base;
+    });
+  }
+
+  function mergeWithPrev(i) {
+    var idx = groupOf(i);
+    var pos = idx.indexOf(i);
+    if (pos <= 0) { toast("已经是第一页，没有上一页可合并"); return; }
+    var prev = idx[pos - 1];
+    // 把当前页正文追加到上一页，删除当前页
+    slides[prev].html = (slides[prev].html || "") + (slides[i].html || "");
+    slides.splice(i, 1);
+    reindexGroup(idx[0]);
+    data.slides = slides;
+    current = prev;
+    renderList(); renderStage();
+    toast("已合并到上一子页");
+  }
+
+  function addSub(gid) {
+    var idx = groupIndices().filter(function (g) { return slides[g[0]].group_id === gid; })[0];
+    if (!idx) return;
+    var last = idx[idx.length - 1];
+    var insertAt = last + 1;
+    slides.splice(insertAt, 0, {
+      id: Date.now(), group_id: gid, sub_index: idx.length, sub_count: idx.length + 1,
+      title: "新子页", html: "<p>点击这里输入…</p>", image: null, image_behind: false,
+      kind: "text", free: null, transition: "", notes: "", enter_anim: ""
+    });
+    reindexGroup(idx[0]);
+    data.slides = slides;
+    current = insertAt;
+    collapsed[gid] = false;
+    renderList(); renderStage(); loadFxIntoPanel();
   }
 
   function delSlide(i) {
@@ -83,7 +227,10 @@
       var ce = editable ? ' contenteditable="true" data-field="html"' : "";
       inner += '<div class="frag"' + ce + ">" + s.html + "</div>";
     }
-    return '<div class="slide-preview" style="position:relative;width:100%;height:100%;padding:40px;overflow:hidden">' + inner + "</div>";
+    // 编辑态可滚动查看全部内容（不再 overflow:hidden 截断）；
+    // 播放态正文已按块级边界分页，每页内容完整放入 16:9 舞台。
+    var overflow = editable ? "overflow:auto" : "overflow:hidden";
+    return '<div class="slide-preview" style="position:relative;width:100%;height:100%;padding:40px;' + overflow + '">' + inner + "</div>";
   }
 
   function renderStage() {
@@ -204,6 +351,10 @@
   }
 
   function applyFxOnSlide(section, slideIndex) {
+    if (slideIndex == null) {
+      var f = section && section.getAttribute("data-flat");
+      slideIndex = f != null ? +f : -1;
+    }
     var s = slides[slideIndex];
     if (!s) return;
     var fx = ensureFx();
@@ -282,6 +433,18 @@
   }
 
   /* ---------- 播放模式：初始化 reveal.js ---------- */
+  // 构造单个 reveal <section>：正文只读 + 入场动画 + 演讲者备注
+  // flat 为其在扁平 slides 数组中的索引，供动画/撒花精确定位
+  function buildSection(s, flat) {
+    var attrs = s.transition ? ' data-transition="' + esc(s.transition) + '"' : "";
+    attrs += ' data-flat="' + flat + '"';
+    var notes = s.notes ? "<aside class='notes'>" + esc(s.notes) + "</aside>" : "";
+    var anim = s.enter_anim || (data.fx && data.fx.enter) || "";
+    var animCls = anim ? " animate__animated animate__" + anim : "";
+    var preview = slideHtml(s, false).replace('class="slide-preview"', 'class="slide-preview' + animCls + '" data-anim="' + esc(anim) + '"');
+    return "<section" + attrs + ">" + preview + notes + "</section>";
+  }
+
   function enterPlayer() {
     syncFromStage();
     saveLocal();
@@ -295,15 +458,18 @@
     styleEl.textContent = cfg.customCss || "";
     document.head.appendChild(styleEl);
 
-    // 构造 reveal 的 section（播放态只读，入场动画类在切页时重新挂载）
+    // 构造 reveal 的 section：同一 group 的子页放进外层 section 内，形成垂直堆叠。
+    // 左右方向键切换组，上下方向键切换组内子页——长卡片内容一页不落全部可见。
     var deck = $("#playerDeck");
-    deck.innerHTML = slides.map(function (s) {
-      var attrs = s.transition ? ' data-transition="' + esc(s.transition) + '"' : "";
-      var notes = s.notes ? "<aside class='notes'>" + esc(s.notes) + "</aside>" : "";
-      var anim = s.enter_anim || (data.fx && data.fx.enter) || "";
-      var animCls = anim ? " animate__animated animate__" + anim : "";
-      var preview = slideHtml(s, false).replace('class="slide-preview"', 'class="slide-preview' + animCls + '" data-anim="' + esc(anim) + '"');
-      return "<section" + attrs + ">" + preview + notes + "</section>";
+    deck.innerHTML = groupIndices().map(function (idx) {
+      var inner = idx.map(function (i) {
+        return buildSection(slides[i], i);
+      }).join("");
+      if (idx.length === 1) {
+        // 单页组：直接作为外层 section
+        return buildSection(slides[idx[0]], idx[0]);
+      }
+      return "<section>" + inner + "</section>";
     }).join("");
 
     setupParticles();
@@ -328,8 +494,9 @@
     }).then(function () {
       reveal = RevealLib;
       try { RevealLib.on("slidechanged", onSlideChanged); } catch (e) {}
-      var idx = (typeof RevealLib.getIndices === "function") ? RevealLib.getIndices().h : 0;
-      applyFxOnSlide($("#playerDeck section"), idx);
+      // 取真正播放的第一页（可能是外层组的第一个子 section）
+      var first = $("#playerDeck section section") || $("#playerDeck section");
+      applyFxOnSlide(first, null);
       try {
         if (cfg.customJs) new Function("Reveal", cfg.customJs)(RevealLib);
       } catch (e) { toast("自定义 JS 执行出错：" + e.message); }
@@ -342,9 +509,7 @@
   function onSlideChanged(event) {
     var section = event && event.currentSlide;
     if (!section) return;
-    var idx = 0;
-    try { var ind = reveal.getIndices(); idx = ind.h; } catch (e) {}
-    applyFxOnSlide(section, idx);
+    applyFxOnSlide(section, null); // 从 section 的 data-flat 读取精确索引
   }
 
   function exitPlayer() {
@@ -487,13 +652,9 @@
   }
 
   function buildStandaloneHtml(revealCss, themeCss, revealJs, animateCss) {
-    var fx = ensureFx();
-    var sections = slides.map(function (s) {
-      var attrs = s.transition ? ' data-transition="' + esc(s.transition) + '"' : "";
-      var anim = s.enter_anim || fx.enter || "";
-      var animCls = anim ? " animate__animated animate__" + anim : "";
-      var preview = slideHtml(s, false).replace('class="slide-preview"', 'class="slide-preview' + animCls + '"');
-      return "<section" + attrs + ">" + preview + "</section>";
+    var sections = groupIndices().map(function (idx) {
+      if (idx.length === 1) return buildSection(slides[idx[0]], idx[0]);
+      return "<section>" + idx.map(function (i) { return buildSection(slides[i], i); }).join("") + "</section>";
     }).join("");
     var js = "window.__STANDALONE__=true;window.__SLIDES__=" + JSON.stringify(data) + ";\n" +
       revealJs + "\n" +
@@ -509,6 +670,7 @@
 
   /* ---------- 初始化 ---------- */
   function init() {
+    normalizeGroups(); // 兼容老数据：为没有 group_id 的页补唯一组
     $("#setTitle").value = data.title || "";
     $("#setInterval").value = String((data.auto_slide || 4000) / 1000);
     $("#setLoop").checked = !!data.loop_slides;
@@ -543,7 +705,9 @@
       if (e.target === $("#saveModal")) hideSaveModal();
     });
     $("#btnAddText").addEventListener("click", function () {
-      slides.push({ id: Date.now(), title: "新的一页", html: "<h2>新的一页</h2><p>点击这里编辑…</p>",
+      var gid = Date.now();
+      slides.push({ id: gid, group_id: gid, sub_index: 0, sub_count: 1,
+        title: "新的一页", html: "<h2>新的一页</h2><p>点击这里编辑…</p>",
         image: null, image_behind: false, kind: "text", free: null, transition: "", notes: "", enter_anim: "" });
       current = slides.length - 1; renderList(); renderStage(); loadFxIntoPanel();
     });
