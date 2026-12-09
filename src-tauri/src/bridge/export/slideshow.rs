@@ -84,6 +84,9 @@ struct Slide {
     notes: String,
     /// 该页入场动画（animate.css 名称，工具端可改）
     enter_anim: String,
+    /// 该页文字动画粒度：para / line / char，空表示沿用全局
+    #[serde(default)]
+    text_scope: String,
     /// 分组 id：同一源块切出的子页共享，用于垂直堆叠（= 源块 id）
     group_id: i64,
     /// 组内子页序号（0 起）；未切割的块为 0
@@ -105,8 +108,11 @@ struct FreeGeom {
 struct FxConfig {
     /// 全局默认入场动画（animate.css 名称）
     enter: String,
-    /// 逐段浮现：fade / rise / zoom / 空
+    /// 文字动画样式：fade / rise / zoom / pop / blur / 空
     highlight: String,
+    /// 文字动画粒度：para / line / char
+    #[serde(default)]
+    text_scope: String,
     /// 打字机速度：fast / normal / slow / 空
     typed: String,
     /// 粒子背景开关
@@ -123,6 +129,7 @@ impl Default for FxConfig {
         FxConfig {
             enter: String::new(),
             highlight: String::new(),
+            text_scope: "para".to_string(),
             typed: String::new(),
             particles: false,
             particles_density: 70,
@@ -489,6 +496,7 @@ pub async fn export_tool(
                 transition: String::new(),
                 notes: String::new(),
                 enter_anim: String::new(),
+                text_scope: String::new(),
                 group_id: block.id,
                 sub_index,
                 sub_count,
@@ -710,6 +718,7 @@ mod tests {
                 transition: String::new(),
                 notes: String::new(),
                 enter_anim: String::new(),
+                text_scope: String::new(),
                 group_id: 1,
                 sub_index: 0,
                 sub_count: 1,
