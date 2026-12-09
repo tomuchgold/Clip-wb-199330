@@ -58,11 +58,14 @@ html, body { margin: 0; height: 100%; background: var(--ed-bg); color: var(--ed-
 .slide-item.add-sub:hover { opacity: 1; background: var(--ed-panel2); }
 .slide-item .mv[data-act="merge"] { color: #a78bfa; }
 
-#stageWrap { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; padding: 20px; overflow: auto; background: #0b1220; }
-#stage { width: 960px; max-width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 8px;
+#stageWrap { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; padding: 16px 20px; overflow: auto; background: #0b1220; }
+/* 所见所得：编辑舞台就是 16:9 幻灯片，按可用空间最大化显示 */
+#stage { width: min(100%, calc((100vh - 80px) * 16 / 9)); max-width: 100%; max-height: 100%;
+  aspect-ratio: 16 / 9; height: auto; background: #000; border-radius: 8px;
   overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.5); position: relative; }
-#stage .reveal { width: 100%; height: 100%; }
+#stage > .reveal { width: 100%; height: 100%; }
+#stage .reveal .slides > section.present { padding: 0; }
 /* 编辑态：让文字可编辑 */
 #editorMode [contenteditable="true"]:focus { outline: 2px dashed var(--ed-accent); outline-offset: 4px; }
 
@@ -92,6 +95,30 @@ details.summary > summary { cursor: pointer; color: var(--ed-dim); font-size: 12
 #settings .mini-btn { background: var(--ed-panel2); color: var(--ed-accent); border: 1px solid var(--ed-accent);
   border-radius: 5px; padding: 0 10px; font-size: 12px; cursor: pointer; white-space: nowrap; flex: 0 0 auto !important; }
 #settings .mini-btn:hover { background: var(--ed-accent); color: #04121b; }
+
+/* Emoji / 图形装饰 */
+.deco-group { border-color: #7c3aed; }
+.deco-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin: 8px 0; }
+.deco-btn { background: #0b1220; color: var(--ed-text); border: 1px solid var(--ed-line); border-radius: 6px;
+  min-height: 30px; padding: 3px 2px; font-size: 15px; cursor: pointer; transition: .15s; }
+.deco-btn:hover { border-color: #a78bfa; background: var(--ed-panel2); transform: translateY(-1px); }
+#stage .deco-emoji, #stage .deco-shape { display: inline-block; }
+
+/* 逐字 / 逐行动画基础样式（单文件导出里由 FX_DECO_CSS 再注入一份） */
+.fx-line, .fx-char { display: inline-block; will-change: transform, opacity, filter; }
+.fx-char { white-space: pre; }
+.fx-anim { opacity: 0; }
+.fx-anim.run { animation-duration: .6s; animation-fill-mode: both; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
+.fx-anim.fade.run { animation-name: fxFade; }
+.fx-anim.rise.run { animation-name: fxRise; }
+.fx-anim.zoom.run { animation-name: fxZoom; }
+.fx-anim.pop.run { animation-name: fxPop; }
+.fx-anim.blur.run { animation-name: fxBlur; }
+@keyframes fxFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fxRise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@keyframes fxZoom { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+@keyframes fxPop { from { opacity: 0; transform: scale(.55) rotate(-4deg); } to { opacity: 1; transform: none; } }
+@keyframes fxBlur { from { opacity: 0; filter: blur(8px); } to { opacity: 1; filter: blur(0); } }
 
 /* 自动分页设置 */
 .pg-group { border-color: #155e75; }
