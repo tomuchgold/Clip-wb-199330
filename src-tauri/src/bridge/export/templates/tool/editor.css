@@ -45,6 +45,18 @@ html, body { margin: 0; height: 100%; background: var(--ed-bg); color: var(--ed-
 .slide-item .del { color: var(--ed-danger); opacity: .5; font-size: 12px; }
 .slide-item .del:hover { opacity: 1; }
 .slide-item .mv { color: var(--ed-dim); font-size: 11px; cursor: grab; }
+/* 分组（垂直堆叠）列表 */
+.slide-item.group-head { border-left: 2px solid transparent; }
+.slide-item.group-head.active { border-left-color: var(--ed-accent); }
+.slide-item .fold { color: var(--ed-accent); font-size: 12px; width: 14px; flex: 0 0 14px; text-align: center; }
+.slide-item .fold-sp { width: 14px; flex: 0 0 14px; }
+.slide-item .badge { font-size: 10px; color: #04121b; background: var(--ed-accent);
+  border-radius: 8px; padding: 0 5px; margin-left: 2px; white-space: nowrap; }
+.slide-item.sub-item { font-size: 12px; opacity: .92; background: #0b122055; }
+.slide-item.sub-item .num { font-size: 11px; }
+.slide-item.add-sub { color: var(--ed-accent); font-size: 12px; opacity: .7; }
+.slide-item.add-sub:hover { opacity: 1; background: var(--ed-panel2); }
+.slide-item .mv[data-act="merge"] { color: #a78bfa; }
 
 #stageWrap { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center;
   justify-content: center; padding: 20px; overflow: auto; background: #0b1220; }
