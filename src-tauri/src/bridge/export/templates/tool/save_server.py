@@ -4,9 +4,11 @@
 clip19933027884 幻灯片工具 · 本地保存助手（零依赖，仅用 Python 标准库）
 
 作用：
-    浏览器（file://）出于安全限制不能直接写回本地文件夹。
-    双击同目录的「启动保存服务.bat / .sh」运行本脚本后，
-    工具里的「保存编辑」会把数据 POST 到这里，由本脚本写回 slides-data.js。
+    1. 把整个工具文件夹作为本地站点提供出来：
+       启动后浏览器打开 http://127.0.0.1:19933/ 即可使用完整工具页面，
+       不再是只看到一段 JSON。
+    2. 浏览器（file:// 或 http://）出于安全限制不能直接写回本地文件夹，
+       工具里的「保存编辑」会把数据 POST 到这里，由本脚本写回 slides-data.js。
 
 安全：
     - 只监听 127.0.0.1，不对外网开放。
@@ -27,36 +29,44 @@ BACKUP_FILE = DATA_FILE + ".bak"
 MAX_BYTES = 80 * 1024 * 1024  # 80MB，足够内嵌 base64 图片
 
 
-class Handler(http.server.BaseHTTPRequestHandler):
-    def _cors(self):
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        # 以工具目录为站点根目录：/ -> index.html，/lib/... -> 外挂库
+        super().__init__(*args, directory=HERE, **kwargs)
+
+    def end_headers(self):
+        # 静态资源和 JSON 都带 CORS；file:// 页面也能探测与保存
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
 
     def _json(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self._cors()
         self.end_headers()
         self.wfile.write(body)
 
     def do_OPTIONS(self):
         self.send_response(204)
-        self._cors()
         self.end_headers()
 
     def do_GET(self):
-        if self.path.split("?")[0] == "/ping":
+        path = self.path.split("?")[0]
+        if path == "/ping":
             self._json(200, {
                 "ok": True,
                 "service": "clip19933027884-slide-save",
                 "dir": HERE,
                 "file": "slides-data.js",
+                "ui": "http://127.0.0.1:%d/" % PORT,
             })
-        else:
-            self._json(404, {"ok": False, "error": "not found"})
+            return
+        # 其余路径全部交给静态文件服务：打开根地址就是工具页面
+        super().do_GET()
 
     def do_POST(self):
         if self.path.split("?")[0] != "/save":
@@ -106,8 +116,9 @@ def main():
         with Server(("127.0.0.1", PORT), Handler) as httpd:
             print("=" * 56)
             print("clip19933027884 幻灯片保存服务已启动")
-            print("监听: http://127.0.0.1:%d" % PORT)
-            print("写回: %s" % DATA_FILE)
+            print("工具入口: http://127.0.0.1:%d/" % PORT)
+            print("保存接口: http://127.0.0.1:%d/save" % PORT)
+            print("写回文件: %s" % DATA_FILE)
             print("保持此窗口开启；在工具里点「保存编辑」即可写回。")
             print("按 Ctrl+C 停止。")
             print("=" * 56)
