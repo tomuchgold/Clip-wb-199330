@@ -103,13 +103,23 @@
           <button id="fxEnterAll" class="mini-btn" title="把当前选择应用到所有幻灯片">全页</button>
         </div>
 
-        <label>逐段浮现（GSAP / anime.js）</label>
+        <label>文字动画样式（段落 / 行 / 字通用）</label>
         <select id="fxHighlight">
           <option value="">关闭</option>
           <option value="fade">淡入</option>
           <option value="rise">上浮</option>
           <option value="zoom">缩放</option>
+          <option value="pop">弹入</option>
+          <option value="blur">模糊显现</option>
         </select>
+
+        <label>文字动画粒度</label>
+        <select id="fxTextScope">
+          <option value="para">按段落</option>
+          <option value="line">逐行</option>
+          <option value="char">逐字</option>
+        </select>
+        <div class="apply">粒度可逐页单独设置；进入播放模式生效</div>
 
         <label>标题打字机（Typed.js）</label>
         <select id="fxTyped">
@@ -129,6 +139,14 @@
 
         <label class="toggle"><input type="checkbox" id="fxConfetti" /> 末页撒花（confetti）</label>
         <div class="apply">动画在「播放」模式下生效；每页可单独设置入场动画</div>
+      </div>
+
+      <!-- Emoji / 图形装饰 -->
+      <div class="group deco-group">
+        <label class="fx-title">✨ 装饰 <span class="fx-badge">Emoji / 图形</span></label>
+        <div class="apply">先点编辑区定位光标，再点这里插入；播放与导出都会保留</div>
+        <div class="deco-grid" id="emojiGrid"></div>
+        <div class="deco-grid" id="shapeGrid"></div>
       </div>
 
       <!-- 自动分页：长卡片如何切成子页，可定制 -->
