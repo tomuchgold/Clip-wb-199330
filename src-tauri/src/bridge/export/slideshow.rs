@@ -131,6 +131,29 @@ impl Default for FxConfig {
     }
 }
 
+/// 自动分页配置：决定长卡片如何切成子页。导出时写入默认值，
+/// 工具端读取后可在设置面板调整，并对已有内容重新分页（无需重新导出）。
+#[derive(Debug, Clone, Serialize)]
+struct PaginationConfig {
+    /// 切割策略：chars=按字符预算 / blocks=按段落数 / heading=按标题分节
+    mode: String,
+    /// chars 策略下每页字符预算
+    budget: usize,
+    /// blocks 策略下每页段落数
+    #[serde(rename = "blocksPerPage")]
+    blocks_per_page: usize,
+}
+
+impl Default for PaginationConfig {
+    fn default() -> Self {
+        PaginationConfig {
+            mode: "chars".to_string(),
+            budget: CHARS_PER_PAGE,
+            blocks_per_page: 4,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 struct SlidesData {
     title: String,
@@ -138,6 +161,8 @@ struct SlidesData {
     auto_slide: u32,
     loop_slides: bool,
     fx: FxConfig,
+    #[serde(rename = "pagination")]
+    page_cfg: PaginationConfig,
     slides: Vec<Slide>,
 }
 
@@ -328,9 +353,18 @@ fn visible_len(html: &str) -> usize {
     n
 }
 
-/// 把 HTML 按预算打包成若干子页。每个顶层块整块放入一页；
-/// 单个块就超过预算时独占一页（不硬拆，宁可这一页内容多，也不破坏段落/表格）。
-fn paginate_html(html: &str, budget: usize) -> Vec<String> {
+/// 判断一个块是否是标题（heading 策略据此开新页）。
+fn is_heading_block(block: &str) -> bool {
+    let b = block.as_bytes();
+    b.starts_with(b"<h2") || b.starts_with(b"<h3") || b.starts_with(b"<h1")
+}
+
+/// 把 HTML 按配置打包成若干子页。每个顶层块整块放入一页，绝不切断段落/表格/代码块。
+/// 三种策略：
+///   chars   —— 累计字符数超过 budget 就换页（单个超大块独占一页，不硬拆）
+///   blocks  —— 每页累计 blocks_per_page 个块就换页
+///   heading —— 遇到 h1/h2/h3 标题就开新页（第一节允许有前置内容）
+fn paginate_html(html: &str, cfg: &PaginationConfig) -> Vec<String> {
     let blocks = split_html_blocks(html);
     if blocks.is_empty() {
         return vec![String::new()];
@@ -338,14 +372,27 @@ fn paginate_html(html: &str, budget: usize) -> Vec<String> {
     let mut pages: Vec<String> = Vec::new();
     let mut cur = String::new();
     let mut cur_len = 0usize;
+    let mut cur_blocks = 0usize;
+    let mode = cfg.mode.as_str();
     for block in blocks {
         let len = visible_len(&block);
-        if !cur.is_empty() && cur_len + len > budget {
+        let need_break = if !cur.is_empty() {
+            match mode {
+                "blocks" => cur_blocks >= cfg.blocks_per_page.max(1),
+                "heading" => is_heading_block(&block),
+                _ => cur_len + len > cfg.budget.max(1),
+            }
+        } else {
+            false
+        };
+        if need_break {
             pages.push(std::mem::take(&mut cur));
             cur_len = 0;
+            cur_blocks = 0;
         }
         cur.push_str(&block);
         cur_len += len;
+        cur_blocks += 1;
     }
     if !cur.is_empty() {
         pages.push(cur);
@@ -396,9 +443,10 @@ pub async fn export_tool(
             }
             _ => String::new(),
         };
-        // 文本块按预算切成多个子页（垂直堆叠）；其它块保持单页。
+        // 文本块按配置切成多个子页（垂直堆叠）；其它块保持单页。
+        let page_cfg = PaginationConfig::default();
         let pages: Vec<String> = if block.kind == BlockType::Text && !html.is_empty() {
-            paginate_html(&html, CHARS_PER_PAGE)
+            paginate_html(&html, &page_cfg)
         } else {
             vec![html]
         };
@@ -458,6 +506,7 @@ pub async fn export_tool(
         auto_slide: 0,
         loop_slides: false,
         fx: FxConfig::default(),
+        page_cfg: PaginationConfig::default(),
         slides,
     };
     let json = serde_json::to_string(&data)
@@ -556,7 +605,8 @@ mod tests {
         for i in 0..20 {
             html.push_str(&format!("<p>{}</p>", "内".repeat(50) + &i.to_string()));
         }
-        let pages = paginate_html(&html, 300);
+        let cfg = PaginationConfig { mode: "chars".into(), budget: 300, blocks_per_page: 4 };
+        let pages = paginate_html(&html, &cfg);
         assert!(pages.len() >= 3, "应切成至少 3 页，实际 {}", pages.len());
         // 每页内容拼回 = 原文（无丢失）
         assert_eq!(pages.concat(), html, "分页后内容不能丢失");
@@ -573,9 +623,29 @@ mod tests {
             html.push_str("<tr><td>单元格内容</td></tr>");
         }
         html.push_str("</table>");
-        let pages = paginate_html(&html, 100);
+        let cfg = PaginationConfig { mode: "chars".into(), budget: 100, blocks_per_page: 4 };
+        let pages = paginate_html(&html, &cfg);
         assert_eq!(pages.len(), 1, "单个块应独占一页，不硬拆");
         assert!(pages[0].starts_with("<table>") && pages[0].ends_with("</table>"));
+    }
+
+    #[test]
+    fn paginate_html_blocks_and_heading_modes() {
+        let html = "<p>开场</p><h2>第一节</h2><p>A</p><p>B</p><h2>第二节</h2><p>C</p><p>D</p>";
+        // blocks 策略：每页 2 个块
+        let cfg_blocks = PaginationConfig { mode: "blocks".into(), budget: 600, blocks_per_page: 2 };
+        let pb = paginate_html(&html, &cfg_blocks);
+        assert_eq!(pb.len(), 4, "8 个块 / 每页 2 块 = 4 页，实际 {}", pb.len());
+        assert_eq!(pb.concat(), html, "blocks 策略不应丢内容");
+        // heading 策略：遇到 h2 开新页 → 应切成 3 页（开场+第一节 / 第二节前的合并需看实现）
+        let cfg_head = PaginationConfig { mode: "heading".into(), budget: 600, blocks_per_page: 4 };
+        let ph = paginate_html(&html, &cfg_head);
+        assert_eq!(ph.len(), 3, "heading 策略应切成 3 页，实际 {}", ph.len());
+        assert_eq!(ph.concat(), html, "heading 策略不应丢内容");
+        // 每组以标题起始：开场独立成首页，其后每页从 h2 开始
+        assert!(ph[0].starts_with("<p>开场"), "首页应为开场: {}", ph[0]);
+        assert!(ph[1].starts_with("<h2>第一节"), "第二页应从第一节标题开始: {}", ph[1]);
+        assert!(ph[2].starts_with("<h2>第二节"), "第三页应从第二节标题开始: {}", ph[2]);
     }
 
     #[test]
@@ -628,6 +698,7 @@ mod tests {
             auto_slide: 4000,
             loop_slides: true,
             fx: FxConfig::default(),
+            page_cfg: PaginationConfig::default(),
             slides: vec![Slide {
                 id: 1,
                 title: "A".into(),
@@ -650,6 +721,8 @@ mod tests {
         assert!(json.contains("\"fx\""));
         assert!(json.contains("particlesDensity"));
         assert!(json.contains("group_id"));
+        assert!(json.contains("\"pagination\""), "应导出分页配置");
+        assert!(json.contains("\"blocksPerPage\""), "分页配置字段命名应对齐工具端");
     }
 
     /// 真实导出一次：验证文件夹结构完整、每块一张 slide、reveal 资源写出。
