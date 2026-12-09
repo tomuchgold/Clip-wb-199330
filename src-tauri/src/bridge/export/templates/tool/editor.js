@@ -11,6 +11,46 @@
   var saveOnline = false;
   var SAVE_PORT = 19933;
 
+  // 单文件导出也要用到的装饰/动画样式；inline style 负责图形本身，这里只负责文字拆分。
+  var FX_DECO_CSS = [
+    ".fx-line,.fx-char{display:inline-block;will-change:transform,opacity,filter}",
+    ".fx-char{white-space:pre}",
+    ".fx-anim{opacity:0}",
+    ".fx-anim.run{animation-duration:.6s;animation-fill-mode:both;animation-timing-function:cubic-bezier(.2,.8,.2,1)}",
+    ".fx-anim.fade.run{animation-name:fxFade}",
+    ".fx-anim.rise.run{animation-name:fxRise}",
+    ".fx-anim.zoom.run{animation-name:fxZoom}",
+    ".fx-anim.pop.run{animation-name:fxPop}",
+    ".fx-anim.blur.run{animation-name:fxBlur}",
+    "@keyframes fxFade{from{opacity:0}to{opacity:1}}",
+    "@keyframes fxRise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}",
+    "@keyframes fxZoom{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}}",
+    "@keyframes fxPop{from{opacity:0;transform:scale(.55) rotate(-4deg)}to{opacity:1;transform:none}}",
+    "@keyframes fxBlur{from{opacity:0;filter:blur(8px)}to{opacity:1;filter:blur(0)}}"
+  ].join("\n");
+
+  // 打包单文件时注入的轻量播放逻辑：不依赖 GSAP，也能按段/行/字播放动画。
+  var STANDALONE_FX_JS = [
+    "(function(){var d=window.__SLIDES__,fx=d.fx||{};",
+    "function chars(f){var old=f.querySelectorAll('.fx-char');if(old.length)return old;var w=document.createTreeWalker(f,NodeFilter.SHOW_TEXT,null),ns=[];while(w.nextNode())ns.push(w.currentNode);ns.forEach(function(n){var t=n.nodeValue||'';if(!t||!t.trim())return;var b=document.createDocumentFragment();for(var i=0;i<t.length;i++){var c=t.charAt(i);if(/\\s/.test(c)){b.appendChild(document.createTextNode(' '));}else{var s=document.createElement('span');s.className='fx-char';s.textContent=c;b.appendChild(s);}}n.parentNode.replaceChild(b,n);});return f.querySelectorAll('.fx-char');}",
+    "function lines(f){var old=f.querySelectorAll('.fx-line');if(old.length)return old;var bs=f.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote');if(!bs.length)bs=[f];Array.prototype.forEach.call(bs,function(b){var h=b.innerHTML||'';if(!h)return;b.innerHTML=h.split(/<br\\s*\\/?>/i).map(function(p){return '<span class=\"fx-line\">'+p+'</span>';}).join('<br>');});return f.querySelectorAll('.fx-line');}",
+    "function runOne(sec){var a=sec.getAttribute('data-flat');if(a==null)return;var s=d.slides[+a];if(!s)return;var scope=s.text_scope||fx.textScope||'para',mode=fx.highlight||'';var fs=sec.querySelectorAll('.frag'),ts=[];if(scope==='para'){ts=Array.prototype.slice.call(fs);}else{Array.prototype.forEach.call(fs,function(f){var x=scope==='char'?chars(f):lines(f);ts=ts.concat(Array.prototype.slice.call(x));});}if(!ts.length||!mode)return;ts.forEach(function(el,i){el.classList.remove('fade','rise','zoom','pop','blur','run');void el.offsetWidth;el.classList.add('fx-anim',mode);el.style.animationDelay=(i*(scope==='char'?35:90))+'ms';el.classList.add('run');});}",
+    "function run(sec){if(!sec)return;if(sec.hasAttribute&&sec.hasAttribute('data-flat'))runOne(sec);var sub=sec.querySelectorAll?sec.querySelectorAll('[data-flat]'):[];Array.prototype.forEach.call(sub,runOne);}",
+    "function start(){run(document.querySelector('.reveal .slides section.present')||document.querySelector('.reveal .slides section'));}",
+    "if(window.Reveal){Reveal.on('ready',start);Reveal.on('slidechanged',function(e){run(e.currentSlide);});setTimeout(start,300);}",
+    "})();"
+  ].join("\n");
+
+  var EMOJIS = ["😀", "😂", "🥰", "😎", "🤔", "😭", "👍", "👏", "🙏", "💪", "❤️", "🔥", "✨", "⭐", "🎉", "🚀", "💡", "✅", "⚠️", "📌", "🎯", "🌈", "☀️", "🌙", "🍀", "🌸", "🐱", "🐶"];
+  // 用纯文本 + inline style，避免 contenteditable 对 SVG 的清洗导致图形丢失
+  var SHAPES = {
+    star: '<span style="display:inline-block;color:#fbbf24;font-size:1.8em;line-height:1;text-shadow:0 0 12px #fbbf2477;vertical-align:middle">★</span>',
+    arrow: '<span style="display:inline-block;color:#38bdf8;font-size:1.7em;line-height:1;vertical-align:middle">➜</span>',
+    circle: '<span style="display:inline-block;width:.75em;height:.75em;border-radius:50%;background:#38bdf8;box-shadow:0 0 0 .18em #0ea5e933;vertical-align:middle"></span>',
+    badge: '<span style="display:inline-block;padding:3px 12px;border-radius:999px;background:#38bdf8;color:#04121b;font-weight:700;font-size:.8em;vertical-align:middle">重点</span>',
+    line: '<span style="display:block;width:64%;height:3px;margin:14px 0;background:linear-gradient(90deg,#38bdf8,#a78bfa,transparent);border-radius:3px"></span>'
+  };
+
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
@@ -52,6 +92,7 @@
     return groups;
   }
   var collapsed = {}; // group_id -> 是否折叠
+  var lastCaretRange = null; // 装饰插入时记住上一次编辑光标
 
   /* ---------- 幻灯片列表（按组，支持折叠子页） ---------- */
   function renderList() {
@@ -198,7 +239,7 @@
     slides.splice(insertAt, 0, {
       id: Date.now(), group_id: gid, sub_index: idx.length, sub_count: idx.length + 1,
       title: "新子页", html: "<p>点击这里输入…</p>", image: null, image_behind: false,
-      kind: "text", free: null, transition: "", notes: "", enter_anim: ""
+      kind: "text", free: null, transition: "", notes: "", enter_anim: "", text_scope: ""
     });
     reindexGroup(idx[0]);
     data.slides = slides;
@@ -245,7 +286,10 @@
     var stage = $("#stage");
     var s = slides[current];
     if (!s) { stage.innerHTML = ""; return; }
-    stage.innerHTML = slideHtml(s, true);
+    // 编辑态复用 reveal 的 DOM 结构：.reveal > .slides > section.present
+    // 这样主题字号、行距、对齐与播放态完全一致，才是真正的所见所得。
+    stage.innerHTML = '<div class="reveal"><div class="slides"><section class="present">' +
+      slideHtml(s, true) + "</section></div></div>";
     stage.setAttribute("data-title", s.title);
     $$("[data-field='html']", stage).forEach(function (el) {
       el.addEventListener("input", function () { s.html = el.innerHTML; });
@@ -263,6 +307,7 @@
     var s = slides[current] || {};
     $("#fxEnter").value = s.enter_anim || fx.enter || "";
     $("#fxHighlight").value = fx.highlight || "";
+    $("#fxTextScope").value = s.text_scope || fx.textScope || "para";
     $("#fxTyped").value = fx.typed || "";
     $("#fxParticles").checked = !!fx.particles;
     $("#fxParticlesDensity").value = String(fx.particlesDensity || 70);
@@ -275,6 +320,8 @@
     var s = slides[current];
     if (s) s.enter_anim = $("#fxEnter").value;  // 当前页单独记录
     fx.highlight = $("#fxHighlight").value;
+    fx.textScope = $("#fxTextScope").value;     // para / line / char
+    if (s) s.text_scope = fx.textScope;         // 当前页单独记录粒度
     fx.typed = $("#fxTyped").value;
     fx.particles = $("#fxParticles").checked;
     fx.particlesDensity = +$("#fxParticlesDensity").value || 70;
@@ -286,6 +333,7 @@
     loadFxIntoPanel();
     $("#fxEnter").addEventListener("change", collectFx);
     $("#fxHighlight").addEventListener("change", collectFx);
+    $("#fxTextScope").addEventListener("change", collectFx);
     $("#fxTyped").addEventListener("change", collectFx);
     $("#fxParticles").addEventListener("change", collectFx);
     $("#fxParticlesDensity").addEventListener("change", collectFx);
@@ -406,6 +454,7 @@
         transition: first.transition || "",
         notes: first.notes || "",
         enter_anim: first.enter_anim || "",
+        text_scope: first.text_scope || "",
         group_id: gid,
         sub_index: si,
         sub_count: pages.length
@@ -540,6 +589,72 @@
     }
   }
 
+  // 把文本节点拆成逐字 span；保留原有行内样式
+  function wrapChars(frag) {
+    var existing = $$(".fx-char", frag);
+    if (existing.length) return existing;
+    var walker = document.createTreeWalker(frag, NodeFilter.SHOW_TEXT, null);
+    var nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(function (node) {
+      var text = node.nodeValue || "";
+      if (!text || !text.trim()) return;
+      var box = document.createDocumentFragment();
+      for (var i = 0; i < text.length; i++) {
+        var ch = text.charAt(i);
+        if (ch === " " || ch === "\n" || ch === "\t") {
+          box.appendChild(document.createTextNode(" "));
+        } else {
+          var span = document.createElement("span");
+          span.className = "fx-char";
+          span.textContent = ch;
+          box.appendChild(span);
+        }
+      }
+      node.parentNode.replaceChild(box, node);
+    });
+    return $$(".fx-char", frag);
+  }
+
+  // 把作者手动断行（<br>）拆成逐行 span；保留原有行内样式
+  function wrapLines(frag) {
+    var existing = $$(".fx-line", frag);
+    if (existing.length) return existing;
+    var blocks = $$("p,h1,h2,h3,h4,h5,h6,li,blockquote", frag);
+    if (!blocks.length) blocks = [frag];
+    blocks.forEach(function (block) {
+      var html = block.innerHTML || "";
+      if (!html) return;
+      var parts = html.split(/<br\s*\/?>/i);
+      block.innerHTML = parts.map(function (p) {
+        return '<span class="fx-line">' + p + "</span>";
+      }).join("<br>");
+    });
+    return $$(".fx-line", frag);
+  }
+
+  function textTargets(section, scope) {
+    var frags = $$(".frag", section);
+    if (!frags.length || !scope || scope === "para") return frags;
+    var out = [];
+    frags.forEach(function (frag) {
+      out = out.concat(scope === "char" ? wrapChars(frag) : wrapLines(frag));
+    });
+    return out.length ? out : frags;
+  }
+
+  // GSAP / anime.js 都不可用时，用 CSS 关键帧做等价的逐级动画
+  function cssStagger(targets, mode, scope) {
+    if (!targets.length || !mode) return;
+    targets.forEach(function (el, i) {
+      el.classList.remove("fade", "rise", "zoom", "pop", "blur", "run");
+      void el.offsetWidth;
+      el.classList.add("fx-anim", mode);
+      el.style.animationDelay = (i * (scope === "char" ? 0.035 : 0.09)).toFixed(3) + "s";
+      el.classList.add("run");
+    });
+  }
+
   function applyFxOnSlide(section, slideIndex) {
     if (slideIndex == null) {
       var f = section && section.getAttribute("data-flat");
@@ -557,23 +672,32 @@
       retriggerAnim(root, anim);
     }
 
-    // 逐段浮现：优先 GSAP，退化 anime.js
-    var frags = $$(".frag", section);
+    // 文字动画：粒度可为段落 / 逐行 / 逐字，样式可为淡入 / 上浮 / 缩放 / 弹入 / 模糊
+    var scope = s.text_scope || fx.textScope || "para";
     var mode = fx.highlight;
-    if (mode && frags.length && window.gsap) {
-      var from = { opacity: 0 };
-      if (mode === "rise") from.y = 30;
-      if (mode === "zoom") from.scale = 0.85;
-      try {
-        window.gsap.fromTo(frags, from, { opacity: 1, y: 0, scale: 1, duration: .6, stagger: .18, ease: "power2.out", overwrite: true });
-      } catch (e) {}
-    } else if (mode && frags.length && window.anime) {
-      try {
-        var cfg = { targets: frags, opacity: [0, 1], duration: 600, delay: window.anime.stagger(120) };
-        if (mode === "rise") cfg.translateY = [30, 0];
-        if (mode === "zoom") cfg.scale = [.85, 1];
-        window.anime(cfg);
-      } catch (e) {}
+    var targets = textTargets(section, scope);
+    if (mode && targets.length) {
+      if (window.gsap) {
+        var from = { opacity: 0 };
+        var to = { opacity: 1, y: 0, scale: 1, filter: "blur(0px)", duration: .6,
+          stagger: scope === "char" ? .035 : (scope === "line" ? .09 : .16),
+          ease: mode === "pop" ? "back.out(1.7)" : "power2.out", overwrite: true };
+        if (mode === "rise") from.y = 24;
+        if (mode === "zoom") from.scale = .86;
+        if (mode === "pop") from.scale = .55;
+        if (mode === "blur") from.filter = "blur(8px)";
+        try { window.gsap.fromTo(targets, from, to); } catch (e) { cssStagger(targets, mode, scope); }
+      } else if (window.anime && ["fade", "rise", "zoom"].indexOf(mode) >= 0) {
+        try {
+          var cfg = { targets: targets, opacity: [0, 1], duration: 600,
+            delay: window.anime.stagger(scope === "char" ? 35 : 90) };
+          if (mode === "rise") cfg.translateY = [24, 0];
+          if (mode === "zoom") cfg.scale = [.86, 1];
+          window.anime(cfg);
+        } catch (e) { cssStagger(targets, mode, scope); }
+      } else {
+        cssStagger(targets, mode, scope);
+      }
     }
 
     // 标题打字机：Typed.js
@@ -724,6 +848,69 @@
     if (titleEl) s.title = titleEl.textContent;
   }
 
+  /* ---------- Emoji / 图形装饰 ---------- */
+  function insertDecoration(html) {
+    var s = slides[current];
+    var el = $("#stage [data-field='html']");
+    if (!s || !el) return;
+    el.focus();
+    var sel = window.getSelection();
+    if (sel && lastCaretRange && $("#stage").contains(lastCaretRange.commonAncestorContainer)) {
+      try { sel.removeAllRanges(); sel.addRange(lastCaretRange); } catch (e) {}
+    } else if (sel) {
+      var r = document.createRange();
+      r.selectNodeContents(el);
+      r.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    var done = false;
+    try { done = document.execCommand("insertHTML", false, html); } catch (e) {}
+    if (!done) el.innerHTML += html;
+    s.html = el.innerHTML;
+    updatePgPreview();
+    toast("已插入到当前页");
+  }
+
+  function initDecoPanel() {
+    var emojiBox = $("#emojiGrid");
+    if (emojiBox) {
+      emojiBox.innerHTML = EMOJIS.map(function (e) {
+        return '<button type="button" class="deco-btn" data-emoji="' + e + '" title="插入 ' + e + '">' + e + "</button>";
+      }).join("");
+      emojiBox.addEventListener("click", function (ev) {
+        var b = ev.target.closest("button[data-emoji]");
+        if (!b) return;
+        var e = b.getAttribute("data-emoji");
+        insertDecoration('<span class="deco-emoji" style="font-size:1.6em;vertical-align:middle">' + e + "</span>&nbsp;");
+      });
+    }
+    var shapeBox = $("#shapeGrid");
+    if (shapeBox) {
+      shapeBox.innerHTML = [
+        '<button type="button" class="deco-btn" data-shape="star" title="星形">★</button>',
+        '<button type="button" class="deco-btn" data-shape="arrow" title="箭头">➜</button>',
+        '<button type="button" class="deco-btn" data-shape="circle" title="圆点">●</button>',
+        '<button type="button" class="deco-btn" data-shape="badge" title="重点徽章">重点</button>',
+        '<button type="button" class="deco-btn" data-shape="line" title="分隔线">━</button>'
+      ].join("");
+      shapeBox.addEventListener("click", function (ev) {
+        var b = ev.target.closest("button[data-shape]");
+        if (!b) return;
+        var name = b.getAttribute("data-shape");
+        insertDecoration('<span class="deco-shape" data-shape="' + name + '">' + (SHAPES[name] || "") + "</span>&nbsp;");
+      });
+    }
+    document.addEventListener("selectionchange", function () {
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      var node = sel.anchorNode;
+      if (node && $("#stage") && $("#stage").contains(node)) {
+        lastCaretRange = sel.getRangeAt(0).cloneRange();
+      }
+    });
+  }
+
   /* ---------- 保存 ---------- */
   function saveLocal() {
     var cfg = currentSettings();
@@ -847,15 +1034,18 @@
       if (idx.length === 1) return buildSection(slides[idx[0]], idx[0]);
       return "<section>" + idx.map(function (i) { return buildSection(slides[i], i); }).join("") + "</section>";
     }).join("");
+    var extraCss = (data.customCss || "") + "\n" + FX_DECO_CSS;
     var js = "window.__STANDALONE__=true;window.__SLIDES__=" + JSON.stringify(data) + ";\n" +
       revealJs + "\n" +
       "new Reveal({transition:'" + (data.transition || "slide") + "',autoSlide:" + (data.auto_slide || 0) +
       ",loop:" + (data.loop_slides ? "true" : "false") + ",controls:true,progress:true,slideNumber:true}).initialize();" +
-      "\n(function(){var f=window.__SLIDES__.fx||{};if(f.enter){document.querySelectorAll('.slide-preview').forEach(function(e){e.classList.add('animate__animated','animate__'+f.enter);});}})();";
+      "\n(function(){var f=window.__SLIDES__.fx||{};if(f.enter){document.querySelectorAll('.slide-preview').forEach(function(e){e.classList.add('animate__animated','animate__'+f.enter);});}})();" +
+      "\n" + STANDALONE_FX_JS;
     return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<link rel="icon" href="data:," />' +
       "<title>" + esc(data.title) + "</title><style>" + (animateCss || "") + "\n" + revealCss + "\n" + themeCss + "\n" +
-      "</style></head><body><div class='reveal'><div class='slides'>" + sections +
+      extraCss + "\n" + "</style></head><body><div class='reveal'><div class='slides'>" + sections +
       "</div></div><script>" + js + "</script></body></html>";
   }
 
@@ -880,6 +1070,7 @@
     });
 
     initFxPanel();
+    initDecoPanel();
     initPaginationPanel();
     loadPlugins();
 
@@ -900,7 +1091,7 @@
       var gid = Date.now();
       slides.push({ id: gid, group_id: gid, sub_index: 0, sub_count: 1,
         title: "新的一页", html: "<h2>新的一页</h2><p>点击这里编辑…</p>",
-        image: null, image_behind: false, kind: "text", free: null, transition: "", notes: "", enter_anim: "" });
+        image: null, image_behind: false, kind: "text", free: null, transition: "", notes: "", enter_anim: "", text_scope: "" });
       current = slides.length - 1; renderList(); renderStage(); loadFxIntoPanel();
     });
 
