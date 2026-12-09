@@ -84,6 +84,12 @@ struct Slide {
     notes: String,
     /// 该页入场动画（animate.css 名称，工具端可改）
     enter_anim: String,
+    /// 分组 id：同一源块切出的子页共享，用于垂直堆叠（= 源块 id）
+    group_id: i64,
+    /// 组内子页序号（0 起）；未切割的块为 0
+    sub_index: usize,
+    /// 组内子页总数（1 表示未切割）
+    sub_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -226,6 +232,130 @@ fn derive_title(block: &Block, index: usize) -> String {
     format!("第 {} 页", index + 1)
 }
 
+/// 单页正文的「视觉预算」：估算字符数。超过则切成多个子页（垂直堆叠）。
+/// 16:9 舞台在不缩字的情况下，一页容纳约 500~700 个中文字符较舒适，取 600。
+const CHARS_PER_PAGE: usize = 600;
+
+/// 把 render_markdown 产出的 HTML 切成完整的顶层块级元素序列。
+/// 顶层元素包括 <p>/<h2>/<h3>/<ul>/<blockquote>/<pre>/<table> 等；
+/// 用标签深度计数确保嵌套标签（如 <ul><li>）不被切断，表格/代码块整块保留。
+fn split_html_blocks(html: &str) -> Vec<String> {
+    let bytes = html.as_bytes();
+    // 纯字节比较，避免按字节位置切片落到 UTF-8 多字节字符中间
+    fn starts_at(bytes: &[u8], pos: usize, pat: &[u8]) -> bool {
+        pos + pat.len() <= bytes.len() && &bytes[pos..pos + pat.len()] == pat
+    }
+    let mut blocks = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'<' || i + 1 >= bytes.len() || !bytes[i + 1].is_ascii_alphabetic() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        // 解析开标签名（ASCII）
+        let mut j = i + 1;
+        while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'-') {
+            j += 1;
+        }
+        let tag = &bytes[i + 1..j]; // 纯 ASCII 字节
+        // 自闭合/空元素：img/br/hr/input 等，作为独立小块
+        if matches!(tag, b"img" | b"br" | b"hr" | b"input" | b"meta" | b"link") {
+            while j < bytes.len() && bytes[j] != b'>' {
+                j += 1;
+            }
+            if j < bytes.len() {
+                j += 1;
+            }
+            blocks.push(html[start..j].to_string());
+            i = j;
+            continue;
+        }
+        // 构造 open/close 的字节模式
+        let mut open_pat = Vec::with_capacity(tag.len() + 1);
+        open_pat.push(b'<');
+        open_pat.extend_from_slice(tag);
+        let mut close_pat = Vec::with_capacity(tag.len() + 3);
+        close_pat.extend_from_slice(b"</");
+        close_pat.extend_from_slice(tag);
+        close_pat.push(b'>');
+
+        let mut depth = 0i32;
+        let mut k = i;
+        let mut end = bytes.len();
+        while k < bytes.len() {
+            if bytes[k] == b'<' {
+                if starts_at(bytes, k, &close_pat) {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = k + close_pat.len();
+                        break;
+                    }
+                    k += close_pat.len();
+                    continue;
+                } else if starts_at(bytes, k, &open_pat) {
+                    let after = k + open_pat.len();
+                    if after >= bytes.len() || bytes[after] == b'>' || bytes[after] == b' ' {
+                        depth += 1;
+                    }
+                }
+            }
+            k += 1;
+        }
+        // end 一定落在 '<' 之后或末尾，都是 UTF-8 边界
+        blocks.push(html[start..end.min(bytes.len())].to_string());
+        i = end;
+    }
+    if blocks.is_empty() && !html.is_empty() {
+        blocks.push(html.to_string());
+    }
+    blocks
+}
+
+/// 估算一段 HTML 的可见字符数（粗略去掉标签后的字符数）。
+fn visible_len(html: &str) -> usize {
+    let mut n = 0usize;
+    let mut in_tag = false;
+    for c in html.chars() {
+        if c == '<' {
+            in_tag = true;
+        } else if c == '>' {
+            in_tag = false;
+        } else if !in_tag {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// 把 HTML 按预算打包成若干子页。每个顶层块整块放入一页；
+/// 单个块就超过预算时独占一页（不硬拆，宁可这一页内容多，也不破坏段落/表格）。
+fn paginate_html(html: &str, budget: usize) -> Vec<String> {
+    let blocks = split_html_blocks(html);
+    if blocks.is_empty() {
+        return vec![String::new()];
+    }
+    let mut pages: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut cur_len = 0usize;
+    for block in blocks {
+        let len = visible_len(&block);
+        if !cur.is_empty() && cur_len + len > budget {
+            pages.push(std::mem::take(&mut cur));
+            cur_len = 0;
+        }
+        cur.push_str(&block);
+        cur_len += len;
+    }
+    if !cur.is_empty() {
+        pages.push(cur);
+    }
+    if pages.is_empty() {
+        pages.push(String::new());
+    }
+    pages
+}
+
 /// 导出幻灯片工具到指定文件夹。文件夹不存在则创建。
 pub async fn export_tool(
     page: &Page,
@@ -266,6 +396,14 @@ pub async fn export_tool(
             }
             _ => String::new(),
         };
+        // 文本块按预算切成多个子页（垂直堆叠）；其它块保持单页。
+        let pages: Vec<String> = if block.kind == BlockType::Text && !html.is_empty() {
+            paginate_html(&html, CHARS_PER_PAGE)
+        } else {
+            vec![html]
+        };
+        let sub_count = pages.len();
+        let base_title = derive_title(block, i);
         let free = if block.free_layer != 0 && block.pos_w > 0.0 {
             Some(FreeGeom {
                 x: block.pos_x,
@@ -276,22 +414,38 @@ pub async fn export_tool(
         } else {
             None
         };
-        slides.push(Slide {
-            id: block.id,
-            title: derive_title(block, i),
-            html,
-            image,
-            image_behind: block.free_layer != 0 && block.pos_z + 10 < 0,
-            kind: match block.kind {
-                BlockType::Text => "text".to_string(),
-                BlockType::Image => "image".to_string(),
-                BlockType::Divider => "divider".to_string(),
-            },
-            free,
-            transition: String::new(),
-            notes: String::new(),
-            enter_anim: String::new(),
-        });
+        for (sub_index, page_html) in pages.into_iter().enumerate() {
+            // 图片/自由层只挂到第一个子页，避免重复绘制
+            let (page_image, page_free) = if sub_index == 0 {
+                (image.clone(), free.clone())
+            } else {
+                (None, None)
+            };
+            let title = if sub_count > 1 {
+                format!("{}（{}/{}）", base_title, sub_index + 1, sub_count)
+            } else {
+                base_title.clone()
+            };
+            slides.push(Slide {
+                id: if sub_index == 0 { block.id } else { -(block.id * 1000 + sub_index as i64) },
+                title,
+                html: page_html,
+                image: page_image,
+                image_behind: sub_index == 0 && block.free_layer != 0 && block.pos_z + 10 < 0,
+                kind: match block.kind {
+                    BlockType::Text => "text".to_string(),
+                    BlockType::Image => "image".to_string(),
+                    BlockType::Divider => "divider".to_string(),
+                },
+                free: page_free,
+                transition: String::new(),
+                notes: String::new(),
+                enter_anim: String::new(),
+                group_id: block.id,
+                sub_index,
+                sub_count,
+            });
+        }
     }
 
     if slides.is_empty() {
@@ -384,6 +538,47 @@ mod tests {
     }
 
     #[test]
+    fn split_html_blocks_keeps_nested_intact() {
+        // 列表、表格、代码块里的嵌套标签不能被切断
+        let html = "<p>开头</p><ul><li>一</li><li>二</li></ul><table><tr><td>格</td></tr></table><pre><code>x</code></pre>";
+        let blocks = split_html_blocks(html);
+        assert_eq!(blocks.len(), 4, "应切成 4 个顶层块: {blocks:?}");
+        assert!(blocks[1].starts_with("<ul>") && blocks[1].ends_with("</ul>"), "列表应完整");
+        assert!(blocks[2].starts_with("<table>") && blocks[2].ends_with("</table>"), "表格应完整");
+        assert!(blocks[3].starts_with("<pre>") && blocks[3].ends_with("</pre>"), "代码块应完整");
+        assert_eq!(blocks.concat(), html, "切分后拼回应与原文一致");
+    }
+
+    #[test]
+    fn paginate_html_splits_long_content() {
+        // 20 个段落，每段约 50 字，预算 300 → 应分成多页，且每页都不超预算太多
+        let mut html = String::new();
+        for i in 0..20 {
+            html.push_str(&format!("<p>{}</p>", "内".repeat(50) + &i.to_string()));
+        }
+        let pages = paginate_html(&html, 300);
+        assert!(pages.len() >= 3, "应切成至少 3 页，实际 {}", pages.len());
+        // 每页内容拼回 = 原文（无丢失）
+        assert_eq!(pages.concat(), html, "分页后内容不能丢失");
+        for p in &pages {
+            assert!(visible_len(p) <= 310, "单页不应明显超预算: {}", visible_len(p));
+        }
+    }
+
+    #[test]
+    fn paginate_html_single_big_block_not_broken() {
+        // 单个超大表格独占一页，不被硬拆
+        let mut html = String::from("<table>");
+        for _ in 0..40 {
+            html.push_str("<tr><td>单元格内容</td></tr>");
+        }
+        html.push_str("</table>");
+        let pages = paginate_html(&html, 100);
+        assert_eq!(pages.len(), 1, "单个块应独占一页，不硬拆");
+        assert!(pages[0].starts_with("<table>") && pages[0].ends_with("</table>"));
+    }
+
+    #[test]
     fn derive_title_from_markdown() {
         let block = Block {
             id: 1,
@@ -444,6 +639,9 @@ mod tests {
                 transition: String::new(),
                 notes: String::new(),
                 enter_anim: String::new(),
+                group_id: 1,
+                sub_index: 0,
+                sub_count: 1,
             }],
         };
         let json = serde_json::to_string(&data).unwrap();
@@ -451,6 +649,7 @@ mod tests {
         assert!(json.contains("auto_slide"));
         assert!(json.contains("\"fx\""));
         assert!(json.contains("particlesDensity"));
+        assert!(json.contains("group_id"));
     }
 
     /// 真实导出一次：验证文件夹结构完整、每块一张 slide、reveal 资源写出。
