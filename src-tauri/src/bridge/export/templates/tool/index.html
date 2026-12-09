@@ -4,8 +4,11 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>幻灯片工具</title>
+  <!-- reveal.js 核心 -->
   <link rel="stylesheet" href="lib/reveal/reveal.css" />
   <link id="themeLink" rel="stylesheet" href="lib/reveal/theme/black.css" />
+  <!-- 动画库：animate.css 提供入场动画类 -->
+  <link rel="stylesheet" href="lib/anim/animate.min.css" />
   <link rel="stylesheet" href="editor.css" />
   <link id="customStyleLink" rel="stylesheet" href="" />
 </head>
@@ -18,6 +21,7 @@
     <button id="btnPack">打包单文件</button>
     <button id="btnAddText">＋ 文字页</button>
     <span class="spacer"></span>
+    <span id="saveStatus" class="save-status" title="点击查看保存说明">○ 保存服务未启动</span>
     <span class="hint">F5 / Ctrl+Enter 播放 · Esc 退出播放</span>
   </div>
 
@@ -74,33 +78,114 @@
         <label class="toggle"><input type="checkbox" id="setFull" /> 播放时全屏</label>
       </div>
 
+      <!-- 动画特效：纯可视化，无需写代码 -->
+      <div class="group fx-group">
+        <label class="fx-title">🎬 动画特效 <span class="fx-badge">可视化</span></label>
+
+        <label>当前页入场动画（animate.css）</label>
+        <div class="row">
+          <select id="fxEnter">
+            <option value="">无</option>
+            <option value="fadeIn">淡入</option>
+            <option value="fadeInUp">上浮淡入</option>
+            <option value="fadeInDown">下沉淡入</option>
+            <option value="fadeInLeft">左侧淡入</option>
+            <option value="fadeInRight">右侧淡入</option>
+            <option value="zoomIn">放大进入</option>
+            <option value="zoomInUp">斜上放大</option>
+            <option value="bounceIn">弹跳进入</option>
+            <option value="rotateIn">旋转进入</option>
+            <option value="flipInX">翻转进入</option>
+            <option value="slideInUp">滑入</option>
+            <option value="backInLeft">回弹进入</option>
+          </select>
+          <button id="fxEnterAll" class="mini-btn" title="把当前选择应用到所有幻灯片">全页</button>
+        </div>
+
+        <label>逐段浮现（GSAP / anime.js）</label>
+        <select id="fxHighlight">
+          <option value="">关闭</option>
+          <option value="fade">淡入</option>
+          <option value="rise">上浮</option>
+          <option value="zoom">缩放</option>
+        </select>
+
+        <label>标题打字机（Typed.js）</label>
+        <select id="fxTyped">
+          <option value="">关闭</option>
+          <option value="fast">快</option>
+          <option value="normal">中</option>
+          <option value="slow">慢</option>
+        </select>
+
+        <label class="toggle"><input type="checkbox" id="fxParticles" /> 粒子背景（particles.js）</label>
+        <label>粒子密度</label>
+        <select id="fxParticlesDensity">
+          <option value="30">稀疏</option>
+          <option value="70" selected>适中</option>
+          <option value="130">密集</option>
+        </select>
+
+        <label class="toggle"><input type="checkbox" id="fxConfetti" /> 末页撒花（confetti）</label>
+        <div class="apply">动画在「播放」模式下生效；每页可单独设置入场动画</div>
+      </div>
+
       <div class="group">
         <details class="summary">
-          <summary>▸ 自定义 CSS</summary>
-          <textarea id="customCss" placeholder="/* 你的样式 */"></textarea>
+          <summary>▸ 外挂插件 plugins/</summary>
+          <div class="apply">把任意 .js / .css 放进 plugins/ 目录，本工具会自动加载；也可在下方登记文件名（离线时使用）。</div>
+          <textarea id="pluginsList" placeholder="每行一个文件名，例如：&#10;my-effect.js&#10;my-style.css"></textarea>
         </details>
         <details class="summary">
-          <summary>▸ 自定义 JS</summary>
+          <summary>▸ 高级：自定义 CSS / JS</summary>
+          <textarea id="customCss" placeholder="/* 你的样式 */"></textarea>
           <textarea id="customJs" placeholder="/* 参数 Reveal 为演示实例 */"></textarea>
         </details>
-        <p class="apply">还可在 plugins/ 目录放入任意 .js / .css 扩展工具。</p>
       </div>
     </aside>
   </div>
 
   <!-- 播放模式 -->
   <div id="playerMode">
+    <div id="particles-js"></div>
     <button id="exitPlayer">✕ 退出播放 (Esc)</button>
     <div class="reveal">
       <div class="slides" id="playerDeck"></div>
     </div>
   </div>
 
+  <!-- 保存服务提示弹窗 -->
+  <div id="saveModal" class="modal">
+    <div class="modal-box">
+      <h3>保存服务未启动</h3>
+      <p>浏览器不允许直接写回文件夹。请启动本文件夹里的保存服务：</p>
+      <ol>
+        <li>Windows：双击 <b>启动保存服务.bat</b></li>
+        <li>macOS / Linux：终端运行 <b>sh 启动保存服务.sh</b></li>
+        <li>需已安装 <b>Python 3</b>（无需任何第三方库）</li>
+      </ol>
+      <p>启动后回到这里再点「保存编辑」，即可直接写回 slides-data.js。现在也可以先下载文件手动替换。</p>
+      <div class="modal-btns">
+        <button id="modalDownload">仍要下载</button>
+        <button id="modalClose" class="primary">知道了</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast"></div>
 
+  <!-- 电影动画库：UMD/IIFE，file:// 可直接加载 -->
+  <script src="lib/anim/gsap.min.js"></script>
+  <script src="lib/anim/anime.min.js"></script>
+  <script src="lib/anim/confetti.browser.min.js"></script>
+  <script src="lib/anim/typed.umd.js"></script>
+  <script src="lib/anim/particles.min.js"></script>
   <!-- reveal.js 用 UMD 版（挂 window.Reveal），可从 file:// 直接打开，不受 ESM/CORS 限制 -->
   <script src="lib/reveal/reveal.js"></script>
+  <script src="lib/reveal/plugin/notes.js"></script>
   <script src="slides-data.js"></script>
+  <!-- 插件清单：导出时写入，用户登记文件名后离线也能自动加载 -->
+  <script src="plugins/manifest.js"></script>
   <script src="editor.js"></script>
 </body>
 </html>
