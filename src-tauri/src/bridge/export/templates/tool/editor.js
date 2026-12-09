@@ -291,6 +291,188 @@
     });
   }
 
+  /* ---------- 自动分页：JS 版切割算法（与 Rust 导出器一致） ---------- */
+  function ensurePagination() {
+    if (!data.pagination) data.pagination = { mode: "chars", budget: 600, blocksPerPage: 4 };
+    return data.pagination;
+  }
+
+  // 把 HTML 切成完整顶层块级元素（段落/标题/列表/表格/代码块），不切断嵌套
+  function splitHtmlBlocks(html) {
+    var blocks = [];
+    var voidTags = { img: 1, br: 1, hr: 1, input: 1, meta: 1, link: 1 };
+    var i = 0;
+    while (i < html.length) {
+      var c1 = html.charAt(i);
+      var c2 = html.charAt(i + 1);
+      if (c1 !== "<" || !/[A-Za-z]/.test(c2)) { i++; continue; }
+      var start = i;
+      var j = i + 1;
+      while (j < html.length && /[A-Za-z0-9-]/.test(html.charAt(j))) j++;
+      var tag = html.substring(i + 1, j);
+      if (voidTags[tag]) {
+        while (j < html.length && html.charAt(j) !== ">") j++;
+        if (j < html.length) j++;
+        blocks.push(html.substring(start, j));
+        i = j;
+        continue;
+      }
+      var openPat = "<" + tag;
+      var closePat = "</" + tag + ">";
+      var depth = 0;
+      var k = i;
+      var end = html.length;
+      while (k < html.length) {
+        if (html.charAt(k) === "<") {
+          if (html.substr(k, closePat.length) === closePat) {
+            depth--;
+            if (depth === 0) { end = k + closePat.length; break; }
+            k += closePat.length;
+            continue;
+          } else if (html.substr(k, openPat.length) === openPat) {
+            var after = k + openPat.length;
+            if (after >= html.length || html.charAt(after) === ">" || html.charAt(after) === " ") depth++;
+          }
+        }
+        k++;
+      }
+      blocks.push(html.substring(start, end));
+      i = end;
+    }
+    if (blocks.length === 0 && html) blocks.push(html);
+    return blocks;
+  }
+
+  // 估算可见字符数（去掉标签）
+  function visibleLen(html) {
+    var n = 0, inTag = false;
+    for (var i = 0; i < html.length; i++) {
+      var c = html.charAt(i);
+      if (c === "<") inTag = true;
+      else if (c === ">") inTag = false;
+      else if (!inTag) n++;
+    }
+    return n;
+  }
+
+  // 按配置把 HTML 分成子页 HTML 数组
+  function paginateHtml(html, cfg) {
+    var blocks = splitHtmlBlocks(html);
+    if (!blocks.length) return [""];
+    var pages = [], cur = "", curLen = 0, curBlocks = 0;
+    var mode = cfg.mode || "chars";
+    blocks.forEach(function (block) {
+      var len = visibleLen(block);
+      var needBreak = false;
+      if (cur) {
+        if (mode === "blocks") needBreak = curBlocks >= Math.max(1, cfg.blocksPerPage || 4);
+        else if (mode === "heading") needBreak = /^<h[123]/.test(block);
+        else needBreak = curLen + len > Math.max(1, cfg.budget || 600);
+      }
+      if (needBreak) { pages.push(cur); cur = ""; curLen = 0; curBlocks = 0; }
+      cur += block; curLen += len; curBlocks++;
+    });
+    if (cur) pages.push(cur);
+    if (!pages.length) pages.push("");
+    return pages;
+  }
+
+  // 重切某一个组：startIdx 为组内任一子页索引；拼接组内所有 html → 按配置重切 → 替换组内子页
+  function repaginateGroup(startIdx, cfg) {
+    var idx = groupOf(startIdx);
+    if (!idx.length) return;
+    var gid = slides[idx[0]].group_id;
+    var first = slides[idx[0]];
+    var fullHtml = idx.map(function (i) { return slides[i].html || ""; }).join("");
+    var pages = paginateHtml(fullHtml, cfg);
+    var baseTitle = (first.title || "").replace(/（\d+\/\d+）$/, "");
+    var newSlides = pages.map(function (html, si) {
+      return {
+        id: si === 0 ? first.id : -(Math.abs(first.id) * 1000 + si),
+        title: pages.length > 1 ? baseTitle + "（" + (si + 1) + "/" + pages.length + "）" : baseTitle,
+        html: html,
+        image: si === 0 ? (first.image || null) : null,
+        image_behind: si === 0 ? !!first.image_behind : false,
+        kind: first.kind || "text",
+        free: si === 0 ? (first.free || null) : null,
+        transition: first.transition || "",
+        notes: first.notes || "",
+        enter_anim: first.enter_anim || "",
+        group_id: gid,
+        sub_index: si,
+        sub_count: pages.length
+      };
+    });
+    var start = idx[0];
+    Array.prototype.splice.apply(slides, [start, idx.length].concat(newSlides));
+    // 维护 current 指向
+    if (current >= start && current < start + idx.length) current = start;
+    else if (current >= start + idx.length) current += (pages.length - idx.length);
+  }
+
+  function repaginateAll() {
+    syncFromStage();
+    var cfg = ensurePagination();
+    // 从后往前重切，避免前面的组切分后索引变化影响后面的组
+    var starts = groupIndices().map(function (g) { return g[0]; }).sort(function (a, b) { return b - a; });
+    starts.forEach(function (s) { repaginateGroup(s, cfg); });
+    data.slides = slides;
+    current = Math.max(0, Math.min(current, slides.length - 1));
+    renderList(); renderStage(); loadFxIntoPanel(); updatePgPreview();
+    toast("已按新设置重新分页全部组");
+  }
+
+  function repaginateCurrentGroup() {
+    syncFromStage();
+    var cfg = ensurePagination();
+    repaginateGroup(current, cfg);
+    data.slides = slides;
+    renderList(); renderStage(); loadFxIntoPanel(); updatePgPreview();
+    toast("已重新分页当前组");
+  }
+
+  function updatePgVisibility() {
+    var mode = $("#pgMode").value;
+    $("#pgCharsRow").style.display = mode === "chars" ? "" : "none";
+    $("#pgBlocksRow").style.display = mode === "blocks" ? "" : "none";
+    $("#pgHeadingRow").style.display = mode === "heading" ? "" : "none";
+  }
+
+  // 预览：按当前配置重切后会有多少页（不实际修改）
+  function updatePgPreview() {
+    var cfg = ensurePagination();
+    var groups = groupIndices();
+    var total = 0;
+    groups.forEach(function (idx) {
+      var full = idx.map(function (i) { return slides[i].html || ""; }).join("");
+      total += paginateHtml(full, cfg).length;
+    });
+    var el = $("#pgPreview");
+    if (el) el.textContent = "当前 " + groups.length + " 组 / " + slides.length + " 页 · 重切后 " + total + " 页";
+  }
+
+  function initPaginationPanel() {
+    var cfg = ensurePagination();
+    $("#pgMode").value = cfg.mode || "chars";
+    $("#pgBudget").value = cfg.budget || 600;
+    $("#pgBudgetVal").textContent = cfg.budget || 600;
+    $("#pgBlocks").value = cfg.blocksPerPage || 4;
+    $("#pgBlocksVal").textContent = cfg.blocksPerPage || 4;
+    updatePgVisibility();
+    updatePgPreview();
+    $("#pgMode").addEventListener("change", function () {
+      cfg.mode = this.value; updatePgVisibility(); updatePgPreview();
+    });
+    $("#pgBudget").addEventListener("input", function () {
+      $("#pgBudgetVal").textContent = this.value; cfg.budget = +this.value; updatePgPreview();
+    });
+    $("#pgBlocks").addEventListener("input", function () {
+      $("#pgBlocksVal").textContent = this.value; cfg.blocksPerPage = +this.value; updatePgPreview();
+    });
+    $("#pgApplyAll").addEventListener("click", repaginateAll);
+    $("#pgApplyGroup").addEventListener("click", repaginateCurrentGroup);
+  }
+
   /* ---------- 主题 / 转场 / 播放设置 ---------- */
   function applyTheme(themeName) {
     data.theme = themeName;
@@ -538,6 +720,7 @@
   function saveLocal() {
     var cfg = currentSettings();
     collectFx();
+    ensurePagination();
     data.title = cfg.title;
     data.auto_slide = cfg.autoSlide;
     data.loop_slides = cfg.loop;
@@ -689,6 +872,7 @@
     });
 
     initFxPanel();
+    initPaginationPanel();
     loadPlugins();
 
     $("#btnPlay").addEventListener("click", enterPlayer);
