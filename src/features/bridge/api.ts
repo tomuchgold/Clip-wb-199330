@@ -20,6 +20,8 @@ export const bridgeApi = {
     cmd<void>("bridge_copy_page_as_rich_text", { pageId }),
   exportHtml: (pageId: number, outputPath: string) =>
     cmd<string>("bridge_export_html", { pageId, outputPath }),
+  exportAllHtml: (outputDir: string, stamp: string) =>
+    cmd<[string, string[]]>("bridge_export_all_html", { outputDir, stamp }),
   exportPdf: (pageId: number, outputPath: string) =>
     cmd<string>("bridge_export_pdf", { pageId, outputPath }),
   exportDocx: (pageId: number, outputPath: string) =>
