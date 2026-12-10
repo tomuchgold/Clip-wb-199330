@@ -35,6 +35,10 @@ h1 { font-size: 32px; margin: 0 0 32px; padding-bottom: 16px; border-bottom: 2px
 .text table.md-table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 15px; }
 .text table.md-table th, .text table.md-table td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
 .text table.md-table th { background: #f1f5f9; font-weight: 600; }
+/* 块级样式容器：背景图 / 对齐 / 内边距 */
+.text .md-block { padding: 16px 20px; border-radius: 10px; min-height: 80px; }
+.text .md-block > :first-child { margin-top: 0; }
+.text .md-block > :last-child { margin-bottom: 0; }
 .image { margin: 0; }
 .image img { max-width: 100%; height: auto; border-radius: 8px; }
 .divider { border: 0; border-top: 1px solid #cbd5e1; margin: 40px 0; }
