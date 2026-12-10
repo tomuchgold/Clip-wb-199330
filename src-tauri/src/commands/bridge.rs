@@ -70,6 +70,18 @@ pub async fn bridge_export_html(
         .await
 }
 
+/// 全部导出：每个页面导出为单独 HTML + 生成 index.html 索引。
+#[tauri::command]
+pub async fn bridge_export_all_html(
+    output_dir: String,
+    stamp: String,
+    state: State<'_, AppState>,
+) -> AppResult<(String, Vec<String>)> {
+    BridgeService::new(state.pool.clone(), state.app_data_dir.clone())
+        .export_all_html(std::path::Path::new(&output_dir), &stamp)
+        .await
+}
+
 #[tauri::command]
 pub async fn bridge_export_pdf(
     page_id: i64,
