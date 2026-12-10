@@ -249,21 +249,47 @@ fn parse_style_spec(spec: &str) -> Option<String> {
                     }
                 }
             }
-            "color" => {
+            "font" => {
+                recognized += 1;
+                let safe: String = value.chars().take(60).filter(|c| !"{}<>;".contains(*c)).collect();
+                if !safe.is_empty() {
+                    css.push(format!("font-family:'{}'", safe));
+                }
+            }
+            "bg" | "color" => {
                 recognized += 1;
                 let valid = value.starts_with('#')
                     && value.len() >= 4
                     && value.len() <= 9
                     && value[1..].chars().all(|c| c.is_ascii_hexdigit());
                 if valid {
-                    css.push(format!("color:{}", value));
+                    if key == "bg" {
+                        css.push(format!("background-color:{}", value));
+                        css.push("border-radius:4px;padding:0 3px".to_string());
+                    } else {
+                        css.push(format!("color:{}", value));
+                    }
                 }
             }
-            "font" => {
+            "b" | "i" | "s" | "u" => {
                 recognized += 1;
-                let safe: String = value.chars().take(60).filter(|c| !"{}<>".contains(*c)).collect();
-                if !safe.is_empty() {
-                    css.push(format!("font-family:'{}'", safe));
+                match key {
+                    "b" => css.push("font-weight:700".to_string()),
+                    "i" => css.push("font-style:italic".to_string()),
+                    "s" => css.push("text-decoration:line-through".to_string()),
+                    _ => css.push("text-decoration:underline".to_string()),
+                }
+            }
+            "ls" | "lh" | "radius" | "pad" => {
+                recognized += 1;
+                if let Ok(n) = value.parse::<f64>() {
+                    match key {
+                        "ls" if (-2.0..=20.0).contains(&n) => css.push(format!("letter-spacing:{}px", n)),
+                        "lh" if (1.0..=3.0).contains(&n) => css.push(format!("line-height:{}", n)),
+                        "radius" if (0.0..=40.0).contains(&n) => css.push(format!("border-radius:{}px", n)),
+                        "pad" if (0.0..=40.0).contains(&n) => css.push(format!("padding:{}px", n)),
+                        _ => {}
+                    }
                 }
             }
             _ => {}
@@ -504,6 +530,39 @@ pub(crate) fn render_markdown(text: &str) -> String {
     let mut out = String::new();
     let lines: Vec<&str> = text.lines().collect();
     let mut i = 0;
+
+    // 块首指令：@bg <url> / @align left|center|right —— 包一层容器承载背景与对齐
+    let mut block_style: Vec<String> = Vec::new();
+    while i < lines.len() {
+        let t = lines[i].trim();
+        if let Some(url) = t.strip_prefix("@bg ") {
+            let url = url.trim();
+            if url.starts_with("data:image/") || url.starts_with("http://") || url.starts_with("https://") {
+                block_style.push(format!(
+                    "background-image:url(\"{}\");background-size:cover;background-position:center;background-repeat:no-repeat",
+                    url.replace('"', "")
+                ));
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(align) = t.strip_prefix("@align ") {
+            let align = align.trim();
+            if matches!(align, "left" | "center" | "right" | "justify") {
+                block_style.push(format!("text-align:{}", align));
+            }
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    let has_block = !block_style.is_empty();
+    if has_block {
+        out.push_str("<div class=\"md-block\" style=\"");
+        out.push_str(&block_style.join(";"));
+        out.push_str("\">");
+    }
+
     while i < lines.len() {
         let line = lines[i];
         let trimmed = line.trim();
@@ -599,6 +658,9 @@ pub(crate) fn render_markdown(text: &str) -> String {
         }
         i += 1;
     }
+    if has_block {
+        out.push_str("</div>");
+    }
     out
 }
 
@@ -677,6 +739,31 @@ mod export_tests {
         assert!(h.contains("font-size:24px"), "{h}");
         assert!(h.contains("color:#e11d48"), "{h}");
         assert!(h.contains("楷体"), "{h}");
+    }
+
+    #[test]
+    fn extended_style_spec() {
+        let h = inline_md("{bg:#fef08a;b:1;i:1;s:1}高亮加粗{/}");
+        assert!(h.contains("background-color:#fef08a"), "{h}");
+        assert!(h.contains("font-weight:700"), "{h}");
+        assert!(h.contains("font-style:italic"), "{h}");
+        assert!(h.contains("line-through"), "{h}");
+        let h2 = inline_md("{ls:2;lh:1.8}字距行高{/}");
+        assert!(h2.contains("letter-spacing:2px"), "{h2}");
+        assert!(h2.contains("line-height:1.8"), "{h2}");
+    }
+
+    #[test]
+    fn block_directives_export() {
+        let h = render_markdown("@align center\n@bg data:image/png;base64,AAAA\n**居中标题**");
+        assert!(h.contains("md-block"), "{h}");
+        assert!(h.contains("text-align:center"), "{h}");
+        assert!(h.contains("background-image:url"), "{h}");
+        assert!(h.contains("data:image/png;base64,AAAA"), "{h}");
+        // 指令行本身不应作为正文渲染出来
+        assert!(!h.contains("<p>@align"), "{h}");
+        assert!(!h.contains("<p>@bg"), "{h}");
+        assert!(h.contains("<strong>居中标题</strong>"), "{h}");
     }
 
     #[test]
