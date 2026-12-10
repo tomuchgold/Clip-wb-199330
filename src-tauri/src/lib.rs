@@ -45,7 +45,10 @@ pub fn run() {
             let pool = tauri::async_runtime::block_on(db::init_pool(&data_dir.join("clipcraft.sqlite")))?;
             log("步骤: 数据库完成");
 
-            // 原料保留策略：默认保留；用户关闭后，每次启动清空历史原料（临时会话模式）。
+            // "保留原料"开关：默认开启，原料始终跨会话保留。
+            // 仅当用户主动关闭该开关时，下次启动才清空历史原料（临时会话模式）。
+            // 注意：之前"重启丢原料"的根因是 library_list 反序列化失败（缺 pinnedOnly），
+            // 与本开关无关，已在 library::types 加 serde(default) 修复。
             {
                 use crate::db::library_repo::LibraryRepository;
                 use crate::db::settings_repo::SettingsRepository;
@@ -56,7 +59,7 @@ pub fn run() {
                 if !persist {
                     let lib_repo = crate::db::library_repo::SqliteLibraryRepository::new(pool.clone());
                     match tauri::async_runtime::block_on(lib_repo.delete_all()) {
-                        Ok(n) => log(format!("步骤: 按设置清空了历史原料 {n} 条")),
+                        Ok(n) => log(format!("步骤: 按'保留原料'设置清空了历史原料 {n} 条")),
                         Err(err) => log(format!("警告: 清空历史原料失败（非致命）: {err}")),
                     }
                 }
