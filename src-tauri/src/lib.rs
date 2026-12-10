@@ -45,22 +45,18 @@ pub fn run() {
             let pool = tauri::async_runtime::block_on(db::init_pool(&data_dir.join("clipcraft.sqlite")))?;
             log("步骤: 数据库完成");
 
-            // "保留原料"开关：默认开启，原料始终跨会话保留。
-            // 仅当用户主动关闭该开关时，下次启动才清空历史原料（临时会话模式）。
-            // 注意：之前"重启丢原料"的根因是 library_list 反序列化失败（缺 pinnedOnly），
-            // 与本开关无关，已在 library::types 加 serde(default) 修复。
+            // 原料始终持久化保存在本机数据库，启动时绝不清空。
+            // 已永久移除"关闭开关则启动时清空历史原料"的逻辑——那是不可逆破坏，
+            // 且正是"重开后只剩最后一条"的根因（开关被写成 false 后每次启动清空）。
+            // "重启丢原料"另一根因是 library_list 缺 pinnedOnly 反序列化失败，
+            // 已在 library::types 加 serde(default) 修复。
+            // 顺手纠正旧版本可能残留的 library.persistRaw=false，避免误导。
             {
-                use crate::db::library_repo::LibraryRepository;
                 use crate::db::settings_repo::SettingsRepository;
                 let settings_repo = crate::db::settings_repo::SqliteSettingsRepository::new(pool.clone());
-                let persist = tauri::async_runtime::block_on(
-                    settings_repo.get_bool("library.persistRaw", true),
-                ).unwrap_or(true);
-                if !persist {
-                    let lib_repo = crate::db::library_repo::SqliteLibraryRepository::new(pool.clone());
-                    match tauri::async_runtime::block_on(lib_repo.delete_all()) {
-                        Ok(n) => log(format!("步骤: 按'保留原料'设置清空了历史原料 {n} 条")),
-                        Err(err) => log(format!("警告: 清空历史原料失败（非致命）: {err}")),
+                if let Ok(Some(_)) = tauri::async_runtime::block_on(settings_repo.get("library.persistRaw")) {
+                    if let Err(err) = tauri::async_runtime::block_on(settings_repo.set("library.persistRaw", "true")) {
+                        log(format!("警告: 纠正残留设置失败（非致命）: {err}"));
                     }
                 }
             }
@@ -139,6 +135,7 @@ pub fn run() {
             commands::bridge::bridge_insert_media,
             commands::bridge::bridge_import_html,
             commands::bridge::bridge_export_html,
+            commands::bridge::bridge_export_all_html,
             commands::bridge::bridge_export_pdf,
             commands::bridge::bridge_export_docx,
             commands::bridge::bridge_export_slideshow_tool,
