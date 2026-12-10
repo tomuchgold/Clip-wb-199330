@@ -164,3 +164,45 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod capture_multi_tests {
+    use super::*;
+    use crate::capture::types::{CapturedContent, CapturedKind};
+    use crate::db::clipboard_repo::{ClipboardRepository, SqliteClipboardRepository};
+    use crate::db::library_repo::{LibraryRepository, SqliteLibraryRepository};
+    use crate::library::types::LibraryQuery;
+
+    /// 连续捕获多条不同内容，重启后必须全部还在（回归"只剩最后一条"）。
+    #[tokio::test]
+    async fn multiple_captures_all_persist() {
+        let dir = std::env::temp_dir().join(format!("clipcraft-multi-{}", uuid::Uuid::new_v4()));
+        let db = dir.join("clipcraft.sqlite");
+        let clip_repo;
+        {
+            let pool = init_pool(&db).await.unwrap();
+            clip_repo = SqliteClipboardRepository::new(pool.clone());
+            for i in 0..5 {
+                let c = CapturedContent {
+                    kind: CapturedKind::Text,
+                    content_text: Some(format!("原料第{}条", i)),
+                    content_html: None,
+                    image_bytes: None,
+                    mime: Some("text/plain".into()),
+                    byte_size: 16,
+                    content_hash: format!("hash-{}", i),
+                    source_app: None,
+                    captured_at: now_ms() + i,
+                };
+                clip_repo.insert_captured(&c, None).await.unwrap();
+            }
+        }
+        // 重新打开读取
+        {
+            let pool = init_pool(&db).await.unwrap();
+            let repo = SqliteLibraryRepository::new(pool.clone());
+            let items = repo.list(&LibraryQuery { limit: Some(2000), ..Default::default() }).await.unwrap();
+            assert_eq!(items.len(), 5, "连续捕获5条，重启后应全部在库");
+        }
+    }
+}
