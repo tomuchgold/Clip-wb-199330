@@ -6,7 +6,7 @@ pub mod page_repo;
 pub mod settings_repo;
 
 use crate::error::{AppError, AppResult};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 use sqlx::SqlitePool;
 use std::{path::Path, str::FromStr, time::Duration};
 
@@ -18,7 +18,12 @@ pub async fn init_pool(db_path: &Path) -> AppResult<SqlitePool> {
     let options = SqliteConnectOptions::from_str(&url)?
         .create_if_missing(true)
         .foreign_keys(true)
-        .journal_mode(SqliteJournalMode::Wal)
+        // 用 DELETE（rollback journal）而非 WAL：本工具写入频率极低，可靠性优先。
+        // WAL 下若进程被强制退出（托盘 app.exit(0) 不走析构），未 checkpoint 的
+        // 事务滞留在 -wal 文件；macOS 重启/清理临时文件时可能丢失，表现为"原料没了"。
+        // DELETE 模式每次提交直接落盘主库，配合 synchronous=FULL，重启后不丢。
+        .journal_mode(SqliteJournalMode::Delete)
+        .synchronous(SqliteSynchronous::Full)
         .busy_timeout(Duration::from_secs(5));
 
     let pool = SqlitePoolOptions::new()
@@ -124,5 +129,38 @@ mod tests {
 
         assert_eq!(repo.soft_delete_many(&[id]).await.unwrap(), 1);
         assert!(repo.list(&query).await.unwrap().is_empty());
+    }
+
+    /// 回归测试：模拟"关掉软件再打开"——连接池完全释放后重开，
+    /// 已捕获的原料必须还在。这正是 macOS ARM 上曾出现"重启后原料消失"的场景。
+    #[tokio::test]
+    async fn captured_items_survive_reopen() {
+        let dir = std::env::temp_dir().join(format!("clipcraft-reopen-{}", uuid::Uuid::new_v4()));
+        let db = dir.join("clipcraft.sqlite");
+
+        // 第一次会话：写入一条原料，然后 drop 连接池（模拟退出）
+        {
+            let pool = init_pool(&db).await.unwrap();
+            sqlx::query(
+                "INSERT INTO clipboard_items(kind, content_text, content_hash, captured_at) \
+                 VALUES ('text', '重启后应还在', 'hash-reopen', ?)",
+            )
+            .bind(now_ms())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        // 第二次会话：重新打开同一个数据库文件，原料必须仍可读
+        {
+            let pool = init_pool(&db).await.unwrap();
+            let n: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM clipboard_items WHERE content_text = '重启后应还在'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(n, 1, "关掉软件再打开后原料不应丢失");
+        }
     }
 }
