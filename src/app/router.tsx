@@ -301,6 +301,21 @@ function Workspace() {
     }
   };
 
+  const exportAllAsHtml = async () => {
+    try {
+      const dir = await open({ directory: true, multiple: false, title: "选择全部导出的输出文件夹" });
+      if (!dir || typeof dir !== "string") return;
+      const stamp = exportStamp();
+      const target = `${dir}/${stamp}-clip19933027884-全部导出`;
+      const [index, files] = await bridgeApi.exportAllHtml(target, stamp);
+      window.alert(
+        `已导出 ${files.length - 1} 个页面到文件夹：${target}\n\n索引：${index}\n\n每个页面是单独 HTML（图片/音频已内嵌），点 index.html 可打开索引逐个查看。`,
+      );
+    } catch (error) {
+      showError(String(error));
+    }
+  };
+
   const copyRichText = async () => {
     if (!currentPageId) {
       showError("请先创建一个页面");
@@ -544,7 +559,17 @@ function Workspace() {
                     void exportAs("html");
                   }}
                 >
-                  导出 HTML
+                  导出当前页 HTML
+                </button>
+                <button
+                  className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
+                  onClick={() => {
+                    setShowMore(false);
+                    void exportAllAsHtml();
+                  }}
+                  title="所有页面各导出为单独 HTML，并生成 index.html 索引"
+                >
+                  导出全部 HTML…
                 </button>
                 <button
                   className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
