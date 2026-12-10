@@ -379,6 +379,67 @@ impl BridgeService {
         Ok(output.to_string_lossy().to_string())
     }
 
+    /// 全部导出：把每个页面导出为单独 HTML（命名与单页导出一致），
+    /// 并生成一个 index.html 索引页。output_dir 需已存在。
+    /// 返回 (索引文件路径, 导出的文件名列表)。
+    pub async fn export_all_html(
+        &self,
+        output_dir: &Path,
+        stamp: &str,
+    ) -> AppResult<(String, Vec<String>)> {
+        tokio::fs::create_dir_all(output_dir).await?;
+        let pages = self.compose.list_pages().await?;
+        let mut entries: Vec<(String, String)> = Vec::new(); // (文件名, 标题)
+
+        for page in &pages {
+            let file_name = format!(
+                "{}-clip19933027884-{}.html",
+                stamp,
+                safe_file_name(&page.title)
+            );
+            let out = output_dir.join(&file_name);
+            let blocks = self.list_blocks(page.id).await?;
+            HtmlExporter
+                .export(page, &blocks, &out, &self.ctx())
+                .await?;
+            entries.push((file_name, page.title.clone()));
+        }
+
+        // 生成索引页
+        let mut html = String::from(
+            "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">\
+             <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+             <title>clip19933027884 · 全部导出索引</title>\
+             <style>body{max-width:820px;margin:40px auto;padding:0 20px;font-family:-apple-system,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;color:#1f2937;line-height:1.6}\
+             h1{font-size:24px;border-bottom:2px solid #2563eb;padding-bottom:10px}\
+             ul{list-style:none;padding:0}li{margin:10px 0;padding:12px 16px;border:1px solid #e5e7eb;border-radius:8px;display:flex;align-items:center;gap:12px}\
+             li:hover{border-color:#2563eb;background:#f8fafc}a{color:#2563eb;text-decoration:none;font-weight:600;font-size:16px}\
+             .n{color:#9ca3af;font-size:13px;font-variant-numeric:tabular-nums}.meta{color:#6b7280;font-size:12px;margin-top:4px}</style></head><body>",
+        );
+        html.push_str(&format!(
+            "<h1>clip19933027884 · 全部导出</h1><p class=\"meta\">共 {} 个页面 · 导出时间 {}</p><ul>",
+            entries.len(),
+            stamp
+        ));
+        for (idx, (file_name, title)) in entries.iter().enumerate() {
+            html.push_str(&format!(
+                "<li><span class=\"n\">{:02}</span><div><a href=\"{}\">{}</a><div class=\"meta\">{}</div></div></li>",
+                idx + 1,
+                html_attr(file_name),
+                html_text(title),
+                html_text(file_name)
+            ));
+        }
+        html.push_str("</ul></body></html>");
+
+        let index_path = output_dir.join("index.html");
+        tokio::fs::write(&index_path, html.as_bytes()).await?;
+
+        let mut names: Vec<String> = entries.into_iter().map(|(f, _)| f).collect();
+        names.push("index.html".to_string());
+        Ok((index_path.to_string_lossy().to_string(), names))
+    }
+
     /// 导出幻灯片工具文件夹：当前页每块一张幻灯片。
     pub async fn export_slideshow_tool(&self, page_id: i64, output: &Path) -> AppResult<String> {
         let page = self.page(page_id).await?;
@@ -773,6 +834,40 @@ fn unescape_html(s: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&amp;", "&")
+}
+
+/// 把页面标题转成安全文件名：去掉系统禁用字符、压缩空白、限长。
+fn safe_file_name(title: &str) -> String {
+    let cleaned = title
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\n' | '\r' | '\t' => ' ',
+            _ => c,
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "未命名".to_string()
+    } else {
+        trimmed.chars().take(40).collect()
+    }
+}
+
+/// HTML 文本节点转义
+fn html_text(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// HTML 属性值转义（含引号）
+fn html_attr(s: &str) -> String {
+    html_text(s)
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 #[cfg(test)]
