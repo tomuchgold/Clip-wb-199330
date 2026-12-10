@@ -9,6 +9,7 @@ import { composeApi } from "../features/compose/api";
 import ComposerCanvas from "../features/compose/components/ComposerCanvas";
 import { useComposeStore } from "../features/compose/store";
 import AiSettingsDialog from "../features/ai/AiSettingsDialog";
+import PreferencesDialog from "../features/settings/components/PreferencesDialog";
 import type { LibraryItem } from "../features/library/types";
 import { platformApi } from "../features/platform/api";
 import { useBlockLayer } from "../features/compose/blockLayer";
@@ -147,6 +148,7 @@ function Workspace() {
   const [showLayout, setShowLayout] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [showAiSettings, setShowAiSettings] = useState(false);
+  const [showPreferences, setShowPreferences] = useState(false);
   const dragging = useRef(false);
 
   useEffect(() => {
@@ -386,6 +388,13 @@ function Workspace() {
             >
               ✦ AI
             </button>
+            <button
+              className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
+              onClick={() => setShowPreferences(true)}
+              title="设置：原料是否跨会话保留"
+            >
+              ⚙ 设置
+            </button>
           </div>
           <span className="mx-1 h-4 w-px bg-[var(--line)]" />
           {/* 布局设置入口 */}
@@ -509,6 +518,15 @@ function Workspace() {
                   }}
                 >
                   ✦ AI 设置
+                </button>
+                <button
+                  className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
+                  onClick={() => {
+                    setShowMore(false);
+                    setShowPreferences(true);
+                  }}
+                >
+                  ⚙ 设置
                 </button>
                 <button
                   className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
@@ -657,6 +675,7 @@ function Workspace() {
         <ComposerCanvas embedded compact={compact} editorWidth={editorWidth} layerOrder={layerOrder} />
       </div>
       <AiSettingsDialog open={showAiSettings} onClose={() => setShowAiSettings(false)} />
+      <PreferencesDialog open={showPreferences} onClose={() => setShowPreferences(false)} />
     </div>
   );
 }
