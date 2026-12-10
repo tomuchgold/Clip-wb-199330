@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import AiMenu from "../../ai/AiMenu";
-import { isTsvTable, markdownToHtml } from "../markdown";
+import { bridgeApi } from "../../bridge/api";
+import { useRawStore } from "../../workspace/store";
+import {
+  isTsvTable,
+  markdownToHtmlMapped,
+  setBlockDirective,
+} from "../markdown";
 import { useComposeStore } from "../store";
 import TsvTableEditor from "./TsvTableEditor";
 
@@ -10,6 +16,9 @@ const COLORS = [
   "#16a34a", "#0891b2", "#2563eb", "#7c3aed", "#db2777",
 ];
 const SIZES = ["12", "14", "16", "18", "20", "24", "28", "32", "40"];
+const BACKGROUNDS = ["", "#fef08a", "#dcfce7", "#dbeafe", "#fce7f3", "#fef3c7", "#ede9fe", "#e2e8f0"];
+const SPACINGS = ["0", "1", "2", "3", "5"];
+const LINEHEIGHTS = ["1", "1.4", "1.8", "2.2", "2.8"];
 const FONTS = [
   { label: "默认字体", value: "" },
   { label: "宋体", value: "宋体" },
@@ -21,7 +30,18 @@ const FONTS = [
   { label: "等宽", value: "Consolas" },
 ];
 
-type StylePatch = { size?: string; color?: string; font?: string };
+type StylePatch = {
+  size?: string;
+  color?: string;
+  font?: string;
+  bg?: string;
+  b?: string;
+  i?: string;
+  s?: string;
+  u?: string;
+  ls?: string;
+  lh?: string;
+};
 
 /**
  * 文字块：点开写源码，失焦即刻按 Markdown 渲染。
@@ -51,14 +71,19 @@ export default function TextBlock({
   const [value, setValue] = useState(text ?? "");
   const [editing, setEditing] = useState(false);
   const [sel, setSel] = useState<{ s: number; e: number }>({ s: 0, e: 0 });
-  const [menu, setMenu] = useState<null | "size" | "color" | "font">(null);
   const [aiOpen, setAiOpen] = useState(false);
   const [style, setStyle] = useState<StylePatch>({ size: "16", color: "#0f172a", font: "" });
+  const [menu, setMenu] = useState<null | "size" | "color" | "font" | "bg" | "ls" | "lh" | "align">(null);
+  const [bgPicker, setBgPicker] = useState(false);
+  /** 点击渲染位置时记下的源码偏移；进入编辑态后用它定位光标，null 则落到末尾 */
+  const caretRef = useRef<number | null>(null);
   /** TSV 表格块：默认显示真表格，点「源码」才回到文本编辑 */
   const [tableSource, setTableSource] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const pendingEditId = useComposeStore((s) => s.pendingEditId);
   const requestEdit = useComposeStore((s) => s.requestEdit);
+  const rawItems = useRawStore((s) => s.items);
+  const rawImages = rawItems.filter((i) => i.kind === "image" && i.imagePath);
 
   useEffect(() => {
     if (pendingEditId === blockId) {
@@ -74,13 +99,20 @@ export default function TextBlock({
   useEffect(() => {
     if (!editing || forceSource) return;
     if (!value.trim()) setValue("");
-    // 等 DOM 用清空后的值重渲染完再聚焦，否则光标停在空格后面
+    // 等 DOM 用清空后的值重渲染完再聚焦。
+    // caretRef 记录用户点中的源码位置；没有则保持旧的末尾行为（空块仍从 0 开始）。
     const raf = requestAnimationFrame(() => {
       const el = ref.current;
       if (!el) return;
       el.focus();
-      const end = el.value.length;
-      el.setSelectionRange(end, end);
+      const target = caretRef.current;
+      const pos =
+        target === null
+          ? el.value.length
+          : Math.max(0, Math.min(target, el.value.length));
+      caretRef.current = null;
+      el.setSelectionRange(pos, pos);
+      setSel({ s: pos, e: pos });
     });
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -131,9 +163,11 @@ export default function TextBlock({
     }
     const nextStyle = { ...style, ...patch };
     setStyle(nextStyle);
-    if (nextStyle.size) merged.size = nextStyle.size;
-    if (nextStyle.color) merged.color = nextStyle.color;
-    if (nextStyle.font) merged.font = nextStyle.font;
+    for (const key of ["size", "color", "font", "bg", "b", "i", "s", "u", "ls", "lh"] as const) {
+      const v = nextStyle[key];
+      if (v) merged[key] = v;
+      else delete merged[key];
+    }
     const spec = Object.entries(merged).map(([k, v]) => `${k}:${v}`).join(";");
     wrap(`{${spec}}`, "{/}", "样式文字", selected);
   };
@@ -176,6 +210,69 @@ export default function TextBlock({
     });
   };
 
+  /** 点击渲染态文字：由 data-o + DOM 内偏移换算出源码字符位置 */
+  const startEditAt = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (collapsed) {
+      onExpand?.();
+      return;
+    }
+    let pos: number | null = null;
+    const doc = document as Document & {
+      caretRangeFromPoint?: (x: number, y: number) => Range | null;
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    };
+    try {
+      let node: Node | null = null;
+      let offset = 0;
+      if (doc.caretRangeFromPoint) {
+        const range = doc.caretRangeFromPoint(e.clientX, e.clientY);
+        if (range) {
+          node = range.startContainer;
+          offset = range.startOffset;
+        }
+      } else if (doc.caretPositionFromPoint) {
+        const p = doc.caretPositionFromPoint(e.clientX, e.clientY);
+        if (p) {
+          node = p.offsetNode;
+          offset = p.offset;
+        }
+      }
+      if (node) {
+        const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as HTMLElement);
+        const anchor = el?.closest<HTMLElement>("[data-o]");
+        if (anchor) {
+          const base = Number(anchor.dataset.o);
+          if (Number.isFinite(base)) pos = base + offset;
+        }
+      }
+    } catch {
+      pos = null;
+    }
+    caretRef.current = pos;
+    setEditing(true);
+  };
+
+  /** 块级背景图：从原料图片读取为 data URL 写入 @bg 指令 */
+  const applyBackgroundImage = async (path: string | null) => {
+    if (!path) {
+      setValue(setBlockDirective(value, "bg", null));
+      setBgPicker(false);
+      return;
+    }
+    try {
+      const dataUrl = await bridgeApi.readAssetDataUrl(path);
+      setValue(setBlockDirective(value, "bg", dataUrl));
+      setBgPicker(false);
+    } catch (e) {
+      window.alert(`读取背景图失败：${String(e)}`);
+    }
+  };
+
+  const setAlignment = (align: string | null) => {
+    setValue(setBlockDirective(value, "align", align));
+    setMenu(null);
+  };
+
   const commit = () => {
     const prev = text ?? "";
     setTableSource(false);
@@ -208,14 +305,8 @@ export default function TextBlock({
     return (
       <div className="relative">
         <div
-          onClick={() => {
-            if (collapsed) {
-              onExpand?.();
-              return;
-            }
-            setEditing(true);
-          }}
-          title={collapsed ? "点一下展开" : "点一下编辑，Markdown 即时渲染"}
+          onClick={startEditAt}
+          title={collapsed ? "点一下展开" : "点哪里从哪里开始写，Markdown 即时渲染"}
           className={`cursor-text rounded-md border border-transparent px-2 py-2 transition hover:border-[var(--line)] hover:bg-[var(--panel2)] ${
             empty
               ? "text-sm text-[var(--dim)]"
@@ -225,7 +316,7 @@ export default function TextBlock({
           {empty ? (
             <span>点这里开始写 · 支持 # 标题 / - 列表 / &gt; 引用 / **粗体**</span>
           ) : (
-            <div dangerouslySetInnerHTML={{ __html: markdownToHtml(value) }} />
+            <div dangerouslySetInnerHTML={{ __html: markdownToHtmlMapped(value) }} />
           )}
         </div>
         {collapsed && !empty && (
@@ -331,6 +422,107 @@ export default function TextBlock({
           )}
         </div>
 
+        {/* 背景色 */}
+        <div className="relative">
+          <button
+            className={`${toolBtn} flex items-center gap-1`}
+            title="文字背景色"
+            onClick={() => setMenu(menu === "bg" ? null : "bg")}
+          >
+            <span className="inline-block h-3 w-3 rounded-sm border border-[var(--line)]" style={{ background: style.bg || "transparent" }} />
+            底色 ▾
+          </button>
+          {menu === "bg" && (
+            <div className="absolute left-0 top-full z-40 mt-1 grid w-36 grid-cols-4 gap-1 rounded-md border border-[var(--line)] bg-[var(--panel)] p-2 shadow-xl">
+              {BACKGROUNDS.map((color) => (
+                <button
+                  key={color || "none"}
+                  className="h-5 w-5 rounded border border-[var(--line)] hover:scale-110"
+                  style={{ background: color || "repeating-linear-gradient(45deg,#fff,#fff 4px,#fca5a5 4px,#fca5a5 8px)" }}
+                  title={color || "无底色"}
+                  onClick={() => applyStyle({ bg: color })}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 字距 */}
+        <div className="relative">
+          <button
+            className={`${toolBtn} ${menu === "ls" ? "bg-[var(--active)] text-[var(--head)]" : ""}`}
+            title="字间距"
+            onClick={() => setMenu(menu === "ls" ? null : "ls")}
+          >
+            字距 ▾
+          </button>
+          {menu === "ls" && (
+            <div className="absolute left-0 top-full z-40 mt-1 flex w-28 flex-col rounded-md border border-[var(--line)] bg-[var(--panel)] p-1 shadow-xl">
+              {SPACINGS.map((v) => (
+                <button key={v} className="rounded px-2 py-0.5 text-left text-xs hover:bg-[var(--hover)]" onClick={() => applyStyle({ ls: v })}>
+                  {v}px
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 行高 */}
+        <div className="relative">
+          <button
+            className={`${toolBtn} ${menu === "lh" ? "bg-[var(--active)] text-[var(--head)]" : ""}`}
+            title="行高"
+            onClick={() => setMenu(menu === "lh" ? null : "lh")}
+          >
+            行高 ▾
+          </button>
+          {menu === "lh" && (
+            <div className="absolute left-0 top-full z-40 mt-1 flex w-24 flex-col rounded-md border border-[var(--line)] bg-[var(--panel)] p-1 shadow-xl">
+              {LINEHEIGHTS.map((v) => (
+                <button key={v} className="rounded px-2 py-0.5 text-left text-xs hover:bg-[var(--hover)]" onClick={() => applyStyle({ lh: v })}>
+                  {v}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 整块对齐 */}
+        <div className="relative">
+          <button
+            className={`${toolBtn} ${menu === "align" ? "bg-[var(--active)] text-[var(--head)]" : ""}`}
+            title="整块对齐"
+            onClick={() => setMenu(menu === "align" ? null : "align")}
+          >
+            对齐 ▾
+          </button>
+          {menu === "align" && (
+            <div className="absolute left-0 top-full z-40 mt-1 flex w-28 flex-col rounded-md border border-[var(--line)] bg-[var(--panel)] p-1 shadow-xl">
+              {[
+                ["left", "左对齐"],
+                ["center", "居中"],
+                ["right", "右对齐"],
+              ].map(([v, label]) => (
+                <button key={v} className="rounded px-2 py-0.5 text-left text-xs hover:bg-[var(--hover)]" onClick={() => { setAlignment(v); }}>
+                  {label}
+                </button>
+              ))}
+              <button className="rounded px-2 py-0.5 text-left text-xs text-[var(--muted)] hover:bg-[var(--hover)]" onClick={() => { setAlignment(null); }}>
+                取消
+                </button>
+            </div>
+          )}
+        </div>
+
+        {/* 背景图 */}
+        <button
+          className={toolBtn}
+          title="给整个文字块铺一张背景图（从原料图片选）"
+          onClick={() => setBgPicker(true)}
+        >
+          ▣ 背景图
+        </button>
+
         <span className="mx-1 h-3.5 w-px bg-[var(--line)]" />
         <button className={toolBtn} title="在当前位置插入表格" onClick={insertTable}>▦ 表格</button>
         <button
@@ -393,6 +585,51 @@ export default function TextBlock({
         onClose={() => setAiOpen(false)}
         onApply={applyAi}
       />
+    )}
+    {bgPicker && (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50" onClick={() => setBgPicker(false)}>
+        <div
+          className="max-h-[80vh] w-[560px] overflow-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <div className="text-sm font-semibold text-[var(--head)]">选择背景图</div>
+              <div className="text-xs text-[var(--muted)]">从左侧原料里的图片选一张，会铺满这个文字块；导出 HTML 时一同内嵌</div>
+            </div>
+            <button className="rounded px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--hover)]" onClick={() => setBgPicker(false)}>
+              关闭
+            </button>
+          </div>
+          <button
+            className="mb-3 w-full rounded-md border border-dashed border-[var(--line)] px-3 py-2 text-xs text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--head)]"
+            onClick={() => void applyBackgroundImage(null)}
+          >
+            清除当前背景图
+          </button>
+          {rawImages.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[var(--dim)]">原料里还没有图片，先复制一张图片吧</div>
+          ) : (
+            <div className="grid grid-cols-4 gap-2">
+              {rawImages.map((item) => (
+                <button
+                  key={item.id}
+                  className="group overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel2)] text-left hover:border-[var(--accent)]"
+                  title={item.imagePath ?? ""}
+                  onClick={() => void applyBackgroundImage(item.imagePath)}
+                >
+                  <img
+                    src={item.imagePath ?? undefined}
+                    alt="原料图片"
+                    className="h-20 w-full object-cover"
+                  />
+                  <div className="truncate px-1.5 py-1 text-[10px] text-[var(--muted)]">#{item.id}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     )}
     </>
   );
