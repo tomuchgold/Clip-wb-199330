@@ -45,9 +45,10 @@ export const useRawStore = create<RawStore>((set, get) => ({
   load: async () => {
     try {
       const items = await libraryApi.list({ limit: LOAD_LIMIT });
-      set({ items });
-    } catch {
-      // 加载失败保持空列表，不阻断编辑器
+      set({ items, error: null });
+    } catch (e) {
+      // 不再静默吞掉：加载失败必须在界面上可见，否则"原料空了"无从排查。
+      set({ error: `原料加载失败：${String(e)}` });
     } finally {
       set({ loaded: true });
     }
