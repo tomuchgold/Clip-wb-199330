@@ -45,6 +45,23 @@ pub fn run() {
             let pool = tauri::async_runtime::block_on(db::init_pool(&data_dir.join("clipcraft.sqlite")))?;
             log("步骤: 数据库完成");
 
+            // 原料保留策略：默认保留；用户关闭后，每次启动清空历史原料（临时会话模式）。
+            {
+                use crate::db::library_repo::LibraryRepository;
+                use crate::db::settings_repo::SettingsRepository;
+                let settings_repo = crate::db::settings_repo::SqliteSettingsRepository::new(pool.clone());
+                let persist = tauri::async_runtime::block_on(
+                    settings_repo.get_bool("library.persistRaw", true),
+                ).unwrap_or(true);
+                if !persist {
+                    let lib_repo = crate::db::library_repo::SqliteLibraryRepository::new(pool.clone());
+                    match tauri::async_runtime::block_on(lib_repo.delete_all()) {
+                        Ok(n) => log(format!("步骤: 按设置清空了历史原料 {n} 条")),
+                        Err(err) => log(format!("警告: 清空历史原料失败（非致命）: {err}")),
+                    }
+                }
+            }
+
             // 允许前端通过 convertFileSrc 显示素材库/页面中的本地图片。
             if let Err(err) = app.asset_protocol_scope().allow_directory(&data_dir, true) {
                 log(format!("警告: asset scope 设置失败（非致命）: {err}"));
