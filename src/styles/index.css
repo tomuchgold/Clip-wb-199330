@@ -299,3 +299,14 @@ input {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* 块级样式容器：背景图 / 对齐 / 内边距，与导出 HTML 观感一致 */
+.md-preview .md-block {
+  padding: 14px 18px;
+  border-radius: 10px;
+  min-height: 64px;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.md-preview .md-block > :first-child { margin-top: 0; }
+.md-preview .md-block > :last-child { margin-bottom: 0; }
