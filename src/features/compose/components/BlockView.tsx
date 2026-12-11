@@ -12,17 +12,23 @@ import DividerBlock from "./DividerBlock";
 import ImageBlock from "./ImageBlock";
 import TextBlock from "./TextBlock";
 
-/** 音频块复用图片块的存储位，靠扩展名分流渲染。 */
+/** 音视频块复用图片块的存储位，靠扩展名分流渲染。 */
 const AUDIO_EXT = /\.(mp3|m4a|wav|ogg|flac|aac)$/i;
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v|mkv|avi)$/i;
 
-function AudioBlock({ path, onRemove }: { path: string; onRemove: () => void }) {
-  const name = path.split("/").pop() ?? "音频";
+function MediaBlock({ path, onRemove }: { path: string; onRemove: () => void }) {
+  const name = path.split("/").pop() ?? "媒体";
+  const isVideo = VIDEO_EXT.test(path);
   return (
     <div className="space-y-1.5">
-      <audio controls src={convertFileSrc(path)} className="w-full" />
+      {isVideo ? (
+        <video controls preload="metadata" src={convertFileSrc(path)} className="w-full rounded" />
+      ) : (
+        <audio controls src={convertFileSrc(path)} className="w-full" />
+      )}
       <div className="flex items-center gap-2 text-[11px] text-[var(--dim)]">
         <span className="truncate" title={name}>
-          ♪ {name}
+          {isVideo ? "🎬" : "♪"} {name}
         </span>
         <button
           onClick={onRemove}
@@ -71,9 +77,15 @@ export default function BlockView({
 
   const checked = checkedIds.includes(block.id);
   const isAudio = block.imagePath ? AUDIO_EXT.test(block.imagePath) : false;
-  const hasImage = Boolean(block.imagePath) && !isAudio;
+  const isVideo = block.imagePath ? VIDEO_EXT.test(block.imagePath) : false;
+  const isMedia = isAudio || isVideo;
+  const hasImage = Boolean(block.imagePath) && !isMedia;
   const label =
-    block.type === "text" ? "文字" : block.type === "image" ? (isAudio ? "音频" : "图片") : "分隔线";
+    block.type === "text"
+      ? "文字"
+      : block.type === "image"
+        ? isAudio ? "音频" : isVideo ? "视频" : "图片"
+        : "分隔线";
 
   // 本块自己的层序（拖过就记住），没拖过跟随全局
   const innerOrder = orders[block.id] ?? (layerOrder === "imageFirst" ? "imageFirst" : "textFirst");
@@ -86,8 +98,8 @@ export default function BlockView({
       onDrop={(first) => setOrder(block.id, first ? "imageFirst" : "textFirst")}
       onToggle={() => setOrder(block.id, mediaFirst ? "textFirst" : "imageFirst")}
     >
-      {isAudio ? (
-        <AudioBlock path={block.imagePath} onRemove={() => void deleteBlock(block.id)} />
+      {isMedia ? (
+        <MediaBlock path={block.imagePath} onRemove={() => void deleteBlock(block.id)} />
       ) : (
         <ImageBlock
           path={block.imagePath}
@@ -210,7 +222,7 @@ export default function BlockView({
               {LAYER_LABEL[layer]}
             </button>
           )}
-          {hasImage && !isAudio && (
+          {hasImage && (
             <button
               className="rounded px-1.5 py-0.5 text-[var(--accent)] transition hover:bg-[var(--hover)]"
               onClick={makeFree}
@@ -247,8 +259,8 @@ export default function BlockView({
       )}
 
       {block.type === "image" &&
-        (isAudio ? (
-          <AudioBlock path={block.imagePath ?? ""} onRemove={() => void deleteBlock(block.id)} />
+        (isMedia ? (
+          <MediaBlock path={block.imagePath ?? ""} onRemove={() => void deleteBlock(block.id)} />
         ) : (
           <ImageBlock
             path={block.imagePath}
