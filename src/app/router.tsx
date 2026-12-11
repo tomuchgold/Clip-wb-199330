@@ -18,8 +18,36 @@ import ThemePicker from "../features/workspace/ThemePicker";
 import { useLayoutStore, type EditorWidth } from "../features/workspace/layoutStore";
 import { useRawStore } from "../features/workspace/store";
 import { useToast } from "./providers";
+import { licenseApi, type LicenseStatus } from "../features/license/api";
 
 const APP_NAME = "clip19933027884";
+
+/** 顶栏授权徽章：显示试用剩余 / 已激活；过期时醒目提示，点击打开设置 */
+function LicenseBadge({ onClick }: { onClick: () => void }) {
+  const [s, setS] = useState<LicenseStatus | null>(null);
+  useEffect(() => {
+    void licenseApi.status().then(setS).catch(() => setS(null));
+  }, []);
+  if (!s) return null;
+  const text = s.permanent
+    ? "已授权"
+    : s.activated
+      ? "已激活"
+      : `试用 ${s.trialDaysLeft} 天`;
+  return (
+    <button
+      onClick={onClick}
+      title={s.message}
+      className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
+        s.active
+          ? "bg-[var(--green)]/10 text-[var(--green)] hover:bg-[var(--green)]/20"
+          : "bg-[var(--danger)] text-white hover:opacity-90"
+      }`}
+    >
+      {s.active ? text : "已过期 · 续费"}
+    </button>
+  );
+}
 
 /** 年月日时分秒，例如 20261130175730 */
 function exportStamp(): string {
@@ -372,6 +400,7 @@ function Workspace() {
         }`}
       >
         <AppNameEditor />
+        <LicenseBadge onClick={() => setShowPreferences(true)} />
         <span className="text-xs text-[var(--dim)]">|</span>
         <CaptureToggle compact />
         <div className="ml-auto flex items-center gap-1.5">
@@ -437,6 +466,13 @@ function Workspace() {
               title="配置 AI（Base URL / API Key / 模型）与导入导出"
             >
               ✦ AI
+            </button>
+            <button
+              className="rounded px-2 py-1.5 text-xs font-medium text-[var(--accent)] transition hover:bg-[var(--hover)]"
+              onClick={() => void platformApi.openUrl("https://gooli.fun").catch((e) => showError(String(e)))}
+              title="访问官网 gooli.fun"
+            >
+              🌐 官网
             </button>
             <button
               className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
