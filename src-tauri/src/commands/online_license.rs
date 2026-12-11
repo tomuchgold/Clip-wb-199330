@@ -161,6 +161,20 @@ pub async fn online_login(
 }
 
 #[tauri::command]
+pub async fn online_register(
+    email: String,
+    password: String,
+    state: State<'_, AppState>,
+) -> AppResult<LicenseStatusV2> {
+    let repo = SqliteSettingsRepository::new(state.pool.clone());
+    let base = online::get_api_base(&repo).await?;
+    let device_id = online::get_device_id(&repo, &state.app_data_dir).await?;
+    let online_state = online::register(&base, &device_id, &email, &password, &repo).await?;
+    let local = local_status(&state.pool).await?;
+    Ok(merge(local, online_state))
+}
+
+#[tauri::command]
 pub async fn online_activate(
     license_key: String,
     state: State<'_, AppState>,
