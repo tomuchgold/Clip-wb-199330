@@ -9,6 +9,8 @@
  * markdownToHtmlMapped 会在每个可见文本片段上输出 data-o（源码偏移），
  * 供编辑态点击时把光标精确定位到用户点中的字符，而不是固定跳到末尾。
  */
+import { convertFileSrc } from "@tauri-apps/api/core";
+
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -18,6 +20,38 @@ function escapeHtml(s: string): string {
 }
 
 const STYLE_KEYS = ["size", "color", "font", "bg", "b", "i", "s", "u", "ls", "lh", "radius", "pad"] as const;
+
+/**
+ * 把一组样式属性叠加到选区文本上（幂等，不嵌套）。
+ * 从选区里解析已有的 {…}…{/} 外壳与属性，只覆盖本次 patch 里的键；
+ * patch 值为 null / 空串表示删除该键。返回可直接写回的源码片段。
+ */
+export function mergeStyleIntoSelection(
+  selection: string,
+  patch: Record<string, string | null | undefined>,
+): string {
+  let inner = selection || "样式文字";
+  const merged: Record<string, string> = {};
+  const m = inner.match(/^\{([^{}]*)\}([\s\S]*)\{\/\}$/);
+  if (m) {
+    inner = m[2];
+    for (const part of m[1].split(";")) {
+      const idx = part.indexOf(":");
+      if (idx < 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k && v) merged[k] = v;
+    }
+  }
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null || v === undefined || v === "") delete merged[k];
+    else merged[k] = String(v);
+  }
+  const spec = Object.entries(merged)
+    .map(([k, v]) => `${k}:${v}`)
+    .join(";");
+  return `{${spec}}${inner}{/}`;
+}
 
 /** 解析样式段，非法值一律丢弃，避免样式注入 */
 function parseStyleSpec(spec: string): { css: string; ok: boolean } {
@@ -250,8 +284,30 @@ function splitLines(src: string): SrcLine[] {
   return out;
 }
 
-const BG_LINE = /^@bg\s+(\S+)\s*$/;
+// @bg 的值支持：#色值 / linear-gradient(...) / asset:相对路径 / data:image / http(s)://
+const BG_LINE = /^@bg\s+(.+?)\s*$/;
 const ALIGN_LINE = /^@align\s+(left|center|right|justify)\s*$/;
+
+/** 把 @bg 的值转成 CSS 背景声明（前端预览用；导出端 Rust 有同构实现）。 */
+function bgValueToCss(bg: string): string {
+  const v = bg.trim();
+  if (/^#[0-9a-fA-F]{3,8}$/.test(v)) {
+    return `background-color:${v}`;
+  }
+  if (/^(linear|radial|conic)-gradient\(/i.test(v)) {
+    return `background-image:${v}`;
+  }
+  if (v.startsWith("asset:")) {
+    const rel = v.slice(6);
+    // convertFileSrc 把应用数据目录下的相对路径转成 WebView 可加载的 asset URL
+    const src = convertFileSrc(rel);
+    return `background-image:url("${src}");background-size:cover;background-position:center;background-repeat:no-repeat`;
+  }
+  if (/^data:image\//i.test(v) || /^https?:\/\//i.test(v)) {
+    return `background-image:url("${v.replace(/"/g, "")}");background-size:cover;background-position:center;background-repeat:no-repeat`;
+  }
+  return "";
+}
 
 /** 提取块首指令行，返回容器样式与剩余行。 */
 export function extractBlockDirectives(
@@ -265,8 +321,16 @@ export function extractBlockDirectives(
     const t = all[idx].text.trim();
     const b = BG_LINE.exec(t);
     if (b) {
-      const url = b[1];
-      if (/^data:image\//i.test(url) || /^(https?:|asset:)\/\//i.test(url)) bg = url;
+      const url = b[1].trim();
+      if (
+        /^#[0-9a-fA-F]{3,8}$/.test(url) ||
+        /^(linear|radial|conic)-gradient\(/i.test(url) ||
+        url.startsWith("asset:") ||
+        /^data:image\//i.test(url) ||
+        /^https?:\/\//i.test(url)
+      ) {
+        bg = url;
+      }
       idx += 1;
       continue;
     }
@@ -279,7 +343,10 @@ export function extractBlockDirectives(
     break;
   }
   const styleParts: string[] = [];
-  if (bg) styleParts.push(`background-image:url("${bg}");background-size:cover;background-position:center;background-repeat:no-repeat`);
+  if (bg) {
+    const css = bgValueToCss(bg);
+    if (css) styleParts.push(css);
+  }
   if (align) styleParts.push(`text-align:${align}`);
   return { style: styleParts.join(";"), bg, align, lines: all.slice(idx) };
 }
