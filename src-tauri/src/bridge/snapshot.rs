@@ -179,8 +179,8 @@ impl BridgeService {
         Ok(inserted)
     }
 
-    /// 插入本地图片或音频：文件复制进 app data，再建块。
-    /// 音频复用 Image 块（靠扩展名分流渲染），避免重建 blocks 表的类型约束。
+    /// 插入本地图片 / 音频 / 视频：文件复制进 app data，再建块。
+    /// 音视频复用 Image 块（靠扩展名分流渲染），避免重建 blocks 表的类型约束。
     pub async fn insert_media(&self, page_id: i64, source: &str) -> AppResult<Block> {
         let src = Path::new(source);
         if !src.is_file() {
@@ -192,7 +192,9 @@ impl BridgeService {
             .unwrap_or("")
             .to_ascii_lowercase();
         let allowed = [
-            "png", "jpg", "jpeg", "gif", "webp", "bmp", "mp3", "m4a", "wav", "ogg", "flac", "aac",
+            "png", "jpg", "jpeg", "gif", "webp", "bmp",
+            "mp3", "m4a", "wav", "ogg", "flac", "aac",
+            "mp4", "webm", "mov", "m4v", "mkv", "avi",
         ];
         if !allowed.contains(&ext.as_str()) {
             return Err(AppError::Invalid(format!("不支持的媒体格式：.{ext}")));
@@ -492,7 +494,8 @@ impl BridgeService {
     pub async fn copy_page_as_rich_text(&self, page_id: i64) -> AppResult<()> {
         let page = self.page(page_id).await?;
         let blocks = self.list_blocks(page_id).await?;
-        let full_html = render_html(&page, &blocks, &self.ctx()).await?;
+        // 剪贴板场景无输出目录，超标音视频跳过（不生成外链文件）
+        let full_html = render_html(&page, &blocks, &self.ctx(), None).await?;
 
         // 提取 body 内的片段作为 HTML 剪贴板内容，同时提供纯文本兜底
         let fragment = extract_body(&full_html);
