@@ -212,6 +212,25 @@ function Workspace() {
     }
   };
 
+  // 一键按顺序把原料插入右侧：ids 已由左侧按当前原料顺序排好
+  const handleInsertAll = async (ids: number[]) => {
+    if (ids.length === 0) return;
+    try {
+      let pageId = currentPageId;
+      if (!pageId) {
+        const page = await createPage("未命名页面");
+        pageId = page.id;
+      }
+      const inserted = await bridgeApi.insertItemsInOrder(ids, pageId);
+      await refreshBlocks(pageId);
+      const used = await composeApi.usedItemIds();
+      setUsedIds(new Set(used));
+      window.alert(`已按顺序插入 ${inserted.length} 条原料到右侧（跳过 ${ids.length - inserted.length} 条无效项）。`);
+    } catch (error) {
+      showError(String(error));
+    }
+  };
+
   const newPage = async () => {
     try {
       await createPage("未命名页面");
@@ -686,6 +705,7 @@ function Workspace() {
       <div className="flex min-h-0 flex-1">
         <RawStream
           onPick={(item) => void handlePick(item)}
+          onInsertAll={(ids) => void handleInsertAll(ids)}
           width={sidebarWidth}
           compact={compact}
           usedIds={usedIds}
