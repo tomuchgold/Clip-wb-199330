@@ -13,8 +13,10 @@ import type { Block } from "../types";
 import BlockView from "./BlockView";
 import FreeLayerImage from "./FreeLayerImage";
 
-/** 图片块实际是音频时（靠扩展名判定），预览里用 audio 播放。 */
+/** 图片块实际是音视频时（靠扩展名判定），预览里用 audio/video 播放。 */
 const AUDIO_EXT = /\.(mp3|m4a|wav|ogg|flac|aac)$/i;
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v|mkv|avi)$/i;
+const isMediaPath = (p: string | null) => Boolean(p && (AUDIO_EXT.test(p) || VIDEO_EXT.test(p)));
 
 export default function ComposerCanvas({
   embedded = false,
@@ -148,10 +150,9 @@ export default function ComposerCanvas({
   const widthClass =
     editorWidth === "narrow" ? "max-w-3xl" : editorWidth === "wide" ? "max-w-6xl" : "max-w-none";
 
-  // 自由层图片脱离流式序列，按绝对坐标摆放；音频始终留在流里。
-  const isAudioPath = (p: string | null) => Boolean(p && AUDIO_EXT.test(p));
-  const flowBlocks = blocks.filter((b) => !b.freeLayer || isAudioPath(b.imagePath));
-  const freeBlocks = blocks.filter((b) => Boolean(b.freeLayer) && !isAudioPath(b.imagePath));
+  // 自由层图片脱离流式序列，按绝对坐标摆放；音视频始终留在流里。
+  const flowBlocks = blocks.filter((b) => !b.freeLayer || isMediaPath(b.imagePath));
+  const freeBlocks = blocks.filter((b) => Boolean(b.freeLayer) && !isMediaPath(b.imagePath));
   const freeMinHeight = freeBlocks.length
     ? Math.max(560, ...freeBlocks.map((b) => (b.posY || 0) + 420))
     : 0;
@@ -164,6 +165,7 @@ export default function ComposerCanvas({
     }
     const media = block.imagePath ? convertFileSrc(block.imagePath) : null;
     const isAudio = block.imagePath ? AUDIO_EXT.test(block.imagePath) : false;
+    const isVideo = block.imagePath ? VIDEO_EXT.test(block.imagePath) : false;
     return (
       <div className="py-1">
         {block.type === "text" && block.contentText && (
@@ -175,6 +177,13 @@ export default function ComposerCanvas({
         {media &&
           (isAudio ? (
             <audio controls src={media} className="my-3 w-full" />
+          ) : isVideo ? (
+            <video
+              controls
+              preload="metadata"
+              src={media}
+              className="my-3 max-h-[520px] w-full rounded-md border border-[var(--line)]"
+            />
           ) : (
             <img
               src={media}
