@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import AiMenu from "../../ai/AiMenu";
 import { bridgeApi } from "../../bridge/api";
 import { useRawStore } from "../../workspace/store";
 import {
   isTsvTable,
   markdownToHtmlMapped,
+  mergeStyleIntoSelection,
   setBlockDirective,
 } from "../markdown";
 import { useComposeStore } from "../store";
@@ -30,17 +33,36 @@ const FONTS = [
   { label: "等宽", value: "Consolas" },
 ];
 
+/** 背景预设：纯色 + 渐变 */
+const BG_SOLIDS = [
+  "#ffffff", "#fef3c7", "#dcfce7", "#dbeafe", "#fce7f3", "#f3e8ff",
+  "#f1f5f9", "#fef08a", "#bbf7d0", "#bfdbfe", "#fbcfe8", "#e9d5ff",
+  "#1f2937", "#0f172a", "#7c2d12", "#1e3a8a", "#4c1d95", "#831843",
+];
+const BG_GRADIENTS = [
+  "linear-gradient(135deg,#fef3c7,#fde68a)",
+  "linear-gradient(135deg,#dcfce7,#bbf7d0)",
+  "linear-gradient(135deg,#dbeafe,#bfdbfe)",
+  "linear-gradient(135deg,#fce7f3,#fbcfe8)",
+  "linear-gradient(135deg,#1e3a8a,#3b82f6)",
+  "linear-gradient(135deg,#4c1d95,#a855f7)",
+  "linear-gradient(135deg,#0f172a,#334155)",
+  "radial-gradient(circle at 30% 30%,#fef08a,#f97316)",
+];
+
 type StylePatch = {
-  size?: string;
-  color?: string;
-  font?: string;
-  bg?: string;
-  b?: string;
-  i?: string;
-  s?: string;
-  u?: string;
-  ls?: string;
-  lh?: string;
+  size?: string | null;
+  color?: string | null;
+  font?: string | null;
+  bg?: string | null;
+  b?: string | null;
+  i?: string | null;
+  s?: string | null;
+  u?: string | null;
+  ls?: string | null;
+  lh?: string | null;
+  radius?: string | null;
+  pad?: string | null;
 };
 
 /**
@@ -72,7 +94,6 @@ export default function TextBlock({
   const [editing, setEditing] = useState(false);
   const [sel, setSel] = useState<{ s: number; e: number }>({ s: 0, e: 0 });
   const [aiOpen, setAiOpen] = useState(false);
-  const [style, setStyle] = useState<StylePatch>({ size: "16", color: "#0f172a", font: "" });
   const [menu, setMenu] = useState<null | "size" | "color" | "font" | "bg" | "ls" | "lh" | "align">(null);
   const [bgPicker, setBgPicker] = useState(false);
   /** 点击渲染位置时记下的源码偏移；进入编辑态后用它定位光标，null 则落到末尾 */
@@ -143,33 +164,37 @@ export default function TextBlock({
     });
   };
 
-  /** 样式段合并：同一段文字反复改字号/颜色/字体时合成一个 {…}…{/}，不产生嵌套 */
+  /** 从当前选区解析已有样式属性，用于工具条显示当前值（不累积、不串味） */
+  const activeStyle = (): Record<string, string> => {
+    const selected = value.slice(sel.s, sel.e);
+    const m = selected.match(/^\{([^{}]*)\}([\s\S]*)\{\/\}$/);
+    if (!m) return {};
+    const out: Record<string, string> = {};
+    for (const part of m[1].split(";")) {
+      const idx = part.indexOf(":");
+      if (idx < 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k && v) out[k] = v;
+    }
+    return out;
+  };
+  const cur = activeStyle();
+
+  /**
+   * 样式段叠加：只改本次点击的属性，保留选区已有的其它属性。
+   * - 从选区实时解析已有 {…}…{/}（不依赖全局累积状态，避免串味）；
+   * - 同一段反复套用是幂等覆盖，不产生嵌套；
+   * - patch 里值为 null 表示删除该键。
+   */
   const applyStyle = (patch: StylePatch) => {
     const el = ref.current;
     if (!el) return;
     const { s, e } = sel;
-    let selected = value.slice(s, e);
-    if (!selected) {
-      selected = "样式文字";
-    }
-    const merged: Record<string, string> = {};
-    const m = selected.match(/^\{([^{}]*)\}([\s\S]*)\{\/\}$/);
-    if (m) {
-      selected = m[2];
-      for (const part of m[1].split(";")) {
-        const [k, v] = part.split(":");
-        if (k && v) merged[k.trim()] = v.trim();
-      }
-    }
-    const nextStyle = { ...style, ...patch };
-    setStyle(nextStyle);
-    for (const key of ["size", "color", "font", "bg", "b", "i", "s", "u", "ls", "lh"] as const) {
-      const v = nextStyle[key];
-      if (v) merged[key] = v;
-      else delete merged[key];
-    }
-    const spec = Object.entries(merged).map(([k, v]) => `${k}:${v}`).join(";");
-    wrap(`{${spec}}`, "{/}", "样式文字", selected);
+    const selection = value.slice(s, e);
+    const styled = mergeStyleIntoSelection(selection, patch);
+    // styled 已是完整的 {…}…{/} 片段，直接替换选区
+    wrap("", "", "样式文字", styled);
   };
 
   const insertTable = () => {
@@ -252,19 +277,36 @@ export default function TextBlock({
     setEditing(true);
   };
 
-  /** 块级背景图：从原料图片读取为 data URL 写入 @bg 指令 */
+  /** 写入块级背景值（纯色 / 渐变 / asset:相对路径），value 里只存短串，避免大 base64 卡死 */
+  const applyBackgroundValue = (bg: string | null) => {
+    setValue(setBlockDirective(value, "bg", bg));
+    setBgPicker(false);
+  };
+
+  /** 从本地文件或原料图片：先存成 asset 文件，再写 asset:相对路径 */
   const applyBackgroundImage = async (path: string | null) => {
     if (!path) {
-      setValue(setBlockDirective(value, "bg", null));
-      setBgPicker(false);
+      applyBackgroundValue(null);
       return;
     }
     try {
-      const dataUrl = await bridgeApi.readAssetDataUrl(path);
-      setValue(setBlockDirective(value, "bg", dataUrl));
-      setBgPicker(false);
+      const relative = await bridgeApi.storeBackground(path);
+      applyBackgroundValue(`asset:${relative}`);
     } catch (e) {
-      window.alert(`读取背景图失败：${String(e)}`);
+      window.alert(`设置背景图失败：${String(e)}`);
+    }
+  };
+
+  /** 从本地选择图片作为背景 */
+  const pickBackgroundFile = async () => {
+    try {
+      const path = await openDialog({
+        multiple: false,
+        filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }],
+      });
+      if (typeof path === "string") await applyBackgroundImage(path);
+    } catch (e) {
+      window.alert(`选择图片失败：${String(e)}`);
     }
   };
 
@@ -355,7 +397,7 @@ export default function TextBlock({
             title="字号"
             onClick={() => setMenu(menu === "size" ? null : "size")}
           >
-            {style.size ?? "16"}px ▾
+            {cur.size ?? "16"}px ▾
           </button>
           {menu === "size" && (
             <div className="absolute left-0 top-full z-40 mt-1 grid w-28 grid-cols-3 gap-0.5 rounded-md border border-[var(--line)] bg-[var(--panel)] p-1.5 shadow-xl">
@@ -363,7 +405,7 @@ export default function TextBlock({
                 <button
                   key={size}
                   className={`rounded px-1 py-0.5 text-[11px] hover:bg-[var(--hover)] ${
-                    style.size === size ? "bg-[var(--accent)] text-[var(--on-accent)]" : ""
+                    cur.size === size ? "bg-[var(--accent)] text-[var(--on-accent)]" : ""
                   }`}
                   onClick={() => applyStyle({ size })}
                 >
@@ -380,7 +422,7 @@ export default function TextBlock({
             title="文字颜色"
             onClick={() => setMenu(menu === "color" ? null : "color")}
           >
-            <span className="inline-block h-3 w-3 rounded-sm border border-[var(--line)]" style={{ background: style.color }} />
+            <span className="inline-block h-3 w-3 rounded-sm border border-[var(--line)]" style={{ background: cur.color ?? "#0f172a" }} />
             颜色 ▾
           </button>
           {menu === "color" && (
@@ -389,7 +431,7 @@ export default function TextBlock({
                 <button
                   key={color}
                   className="h-5 w-5 rounded border-2 border-transparent hover:scale-110"
-                  style={{ background: color, borderColor: style.color === color ? "var(--accent)" : "transparent" }}
+                  style={{ background: color, borderColor: cur.color === color ? "var(--accent)" : "transparent" }}
                   title={color}
                   onClick={() => applyStyle({ color })}
                 />
@@ -429,7 +471,7 @@ export default function TextBlock({
             title="文字背景色"
             onClick={() => setMenu(menu === "bg" ? null : "bg")}
           >
-            <span className="inline-block h-3 w-3 rounded-sm border border-[var(--line)]" style={{ background: style.bg || "transparent" }} />
+            <span className="inline-block h-3 w-3 rounded-sm border border-[var(--line)]" style={{ background: cur.bg || "transparent" }} />
             底色 ▾
           </button>
           {menu === "bg" && (
@@ -589,45 +631,96 @@ export default function TextBlock({
     {bgPicker && (
       <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50" onClick={() => setBgPicker(false)}>
         <div
-          className="max-h-[80vh] w-[560px] overflow-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-2xl"
+          className="max-h-[86vh] w-[600px] overflow-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-2xl"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="mb-3 flex items-center justify-between">
             <div>
-              <div className="text-sm font-semibold text-[var(--head)]">选择背景图</div>
-              <div className="text-xs text-[var(--muted)]">从左侧原料里的图片选一张，会铺满这个文字块；导出 HTML 时一同内嵌</div>
+              <div className="text-sm font-semibold text-[var(--head)]">文字块背景</div>
+              <div className="text-xs text-[var(--muted)]">纯色 / 渐变 / 本地图片 / 原料图片，导出 HTML 时一同保留</div>
             </div>
             <button className="rounded px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--hover)]" onClick={() => setBgPicker(false)}>
               关闭
             </button>
           </div>
+
           <button
-            className="mb-3 w-full rounded-md border border-dashed border-[var(--line)] px-3 py-2 text-xs text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--head)]"
-            onClick={() => void applyBackgroundImage(null)}
+            className="mb-4 w-full rounded-md border border-dashed border-[var(--line)] px-3 py-2 text-xs text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--head)]"
+            onClick={() => applyBackgroundValue(null)}
           >
-            清除当前背景图
+            清除当前背景
           </button>
-          {rawImages.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[var(--dim)]">原料里还没有图片，先复制一张图片吧</div>
-          ) : (
-            <div className="grid grid-cols-4 gap-2">
-              {rawImages.map((item) => (
+
+          {/* 纯色 */}
+          <div className="mb-3">
+            <div className="mb-1.5 text-[11px] font-medium text-[var(--muted)]">纯色</div>
+            <div className="grid grid-cols-9 gap-1.5">
+              {BG_SOLIDS.map((c) => (
                 <button
-                  key={item.id}
-                  className="group overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel2)] text-left hover:border-[var(--accent)]"
-                  title={item.imagePath ?? ""}
-                  onClick={() => void applyBackgroundImage(item.imagePath)}
+                  key={c}
+                  className="h-7 rounded border border-[var(--line)] transition hover:scale-110 hover:border-[var(--accent)]"
+                  style={{ background: c }}
+                  title={c}
+                  onClick={() => applyBackgroundValue(c)}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* 渐变 */}
+          <div className="mb-3">
+            <div className="mb-1.5 text-[11px] font-medium text-[var(--muted)]">渐变</div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {BG_GRADIENTS.map((g) => (
+                <button
+                  key={g}
+                  className="h-9 rounded border border-[var(--line)] text-[9px] text-white/90 shadow-sm transition hover:border-[var(--accent)]"
+                  style={{ backgroundImage: g }}
+                  title={g}
+                  onClick={() => applyBackgroundValue(g)}
                 >
-                  <img
-                    src={item.imagePath ?? undefined}
-                    alt="原料图片"
-                    className="h-20 w-full object-cover"
-                  />
-                  <div className="truncate px-1.5 py-1 text-[10px] text-[var(--muted)]">#{item.id}</div>
+                  渐变
                 </button>
               ))}
             </div>
-          )}
+          </div>
+
+          {/* 本地图片 */}
+          <div className="mb-3">
+            <div className="mb-1.5 text-[11px] font-medium text-[var(--muted)]">本地图片</div>
+            <button
+              className="w-full rounded-md border border-dashed border-[var(--line)] px-3 py-2 text-xs text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--head)]"
+              onClick={() => void pickBackgroundFile()}
+            >
+              📁 从本地选择图片
+            </button>
+          </div>
+
+          {/* 原料图片 */}
+          <div>
+            <div className="mb-1.5 text-[11px] font-medium text-[var(--muted)]">原料图片</div>
+            {rawImages.length === 0 ? (
+              <div className="py-4 text-center text-xs text-[var(--dim)]">原料里还没有图片，先复制一张图片吧</div>
+            ) : (
+              <div className="grid grid-cols-5 gap-2">
+                {rawImages.map((item) => (
+                  <button
+                    key={item.id}
+                    className="group overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel2)] text-left hover:border-[var(--accent)]"
+                    title={item.imagePath ?? ""}
+                    onClick={() => void applyBackgroundImage(item.imagePath)}
+                  >
+                    <img
+                      src={convertFileSrc(item.imagePath ?? "")}
+                      alt="原料图片"
+                      className="h-16 w-full object-cover"
+                    />
+                    <div className="truncate px-1.5 py-1 text-[10px] text-[var(--muted)]">#{item.id}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     )}
