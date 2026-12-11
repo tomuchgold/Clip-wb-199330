@@ -2,11 +2,14 @@ import { useEffect, useState } from "react";
 import { useToast } from "../../../app/providers";
 import Modal from "../../../shared/ui/Modal";
 import { libraryApi } from "../../library/api";
+import { platformApi } from "../../platform/api";
 import {
   licenseApi,
   type LicenseStatus,
   type OnlineConfig,
 } from "../../license/api";
+
+const BUY_PAGE_URL = "https://bookmark.ambook.vip/buy.php";
 
 export default function PreferencesDialog({
   open,
@@ -29,6 +32,7 @@ export default function PreferencesDialog({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [vtKey, setVtKey] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [busy, setBusy] = useState(false);
 
   const refresh = () => {
@@ -95,6 +99,25 @@ export default function PreferencesDialog({
     } finally {
       setBusy(false);
     }
+  };
+
+  const register = async () => {
+    setBusy(true);
+    try {
+      const s = await licenseApi.register(email.trim(), password);
+      setLicense(s);
+      setPassword("");
+      setAuthMode("login");
+      setMsg("注册成功，已自动登录。请到购买页用此邮箱登录并发送付款截图。");
+    } catch (e) {
+      showError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openBuyPage = () => {
+    void platformApi.openUrl(BUY_PAGE_URL).catch((e) => showError(String(e)));
   };
 
   const activateOnline = async () => {
@@ -185,8 +208,14 @@ export default function PreferencesDialog({
             </span>
           </div>
           <p className="mb-2 text-xs leading-relaxed text-[var(--dim)]">
-            试用结束后，用你在官网的账号 + 授权码在线激活。授权码绑定设备，可远程续费/吊销。账号数据在官网，本软件只保存登录令牌。
+            可以直接在本软件注册账号，付款后到购买页用同一邮箱登录并发付款截图，收到授权码回来激活即可。授权码绑定设备，可远程续费/吊销。本软件只保存登录令牌。
           </p>
+          <button
+            onClick={openBuyPage}
+            className="mb-2 w-full rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20"
+          >
+            🌐 打开购买页 / 留言发付款截图
+          </button>
 
           {/* 服务器地址 + 设备号 */}
           <div className="mb-2 flex gap-2">
@@ -246,10 +275,32 @@ export default function PreferencesDialog({
             </div>
           ) : (
             <div className="flex flex-col gap-2">
+              <div className="flex gap-1">
+                <button
+                  onClick={() => setAuthMode("login")}
+                  className={`flex-1 rounded-md px-2 py-1 text-xs ${
+                    authMode === "login"
+                      ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                      : "border border-[var(--line)] text-[var(--muted)]"
+                  }`}
+                >
+                  登录
+                </button>
+                <button
+                  onClick={() => setAuthMode("register")}
+                  className={`flex-1 rounded-md px-2 py-1 text-xs ${
+                    authMode === "register"
+                      ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                      : "border border-[var(--line)] text-[var(--muted)]"
+                  }`}
+                >
+                  注册新账号
+                </button>
+              </div>
               <input
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="官网注册邮箱"
+                placeholder="邮箱（注册后即为此账号）"
                 className="w-full rounded-md border border-[var(--line)] bg-[var(--input)] px-2 py-1.5 text-xs text-[var(--text)] outline-none focus:border-[var(--accent)]"
               />
               <div className="flex gap-2">
@@ -257,22 +308,26 @@ export default function PreferencesDialog({
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="密码"
+                  placeholder={authMode === "register" ? "密码（至少 6 位）" : "密码"}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && email.trim() && password) void login();
+                    if (e.key === "Enter" && email.trim() && password) {
+                      void (authMode === "register" ? register() : login());
+                    }
                   }}
                   className="min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--input)] px-2 py-1.5 text-xs text-[var(--text)] outline-none focus:border-[var(--accent)]"
                 />
                 <button
-                  onClick={() => void login()}
-                  disabled={busy || !email.trim() || !password}
+                  onClick={() => void (authMode === "register" ? register() : login())}
+                  disabled={busy || !email.trim() || (authMode === "register" ? password.length < 6 : !password)}
                   className="shrink-0 rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--on-accent)] disabled:opacity-40"
                 >
-                  登录
+                  {authMode === "register" ? "注册" : "登录"}
                 </button>
               </div>
-              <p className="text-[10px] text-[var(--dim)]">
-                还没有账号？去官网 <span className="text-[var(--accent)]">gooli.fun</span> 注册并购码。
+              <p className="text-[10px] leading-relaxed text-[var(--dim)]">
+                {authMode === "register"
+                  ? "注册后立即登录。接着点上方「打开购买页」，付款并用此邮箱留言发截图，收到码回来激活。"
+                  : "已有账号直接登录。还没有账号？切到「注册新账号」在这里就能注册。"}
               </p>
             </div>
           )}
