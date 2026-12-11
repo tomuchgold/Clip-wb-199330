@@ -36,6 +36,8 @@ export const licenseApi = {
   configGet: () => cmd<OnlineConfig>("online_config_get"),
   configSet: (apiBase: string) => cmd<OnlineConfig>("online_config_set", { api_base: apiBase }),
   test: () => cmd<string>("online_test"),
+  register: (email: string, password: string) =>
+    cmd<LicenseStatus>("online_register", { email, password }),
   login: (email: string, password: string) =>
     cmd<LicenseStatus>("online_login", { email, password }),
   activateOnline: (licenseKey: string) =>
