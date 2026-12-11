@@ -127,6 +127,7 @@ pub fn run() {
             commands::compose::block_reorder,
             commands::bridge::bridge_insert_item_as_block,
             commands::bridge::bridge_insert_item_at,
+            commands::bridge::bridge_insert_items_in_order,
             commands::bridge::bridge_paste_clipboard_as_block,
             commands::bridge::bridge_crop_block_image,
             commands::bridge::bridge_save_block_image,
