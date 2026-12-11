@@ -6,6 +6,8 @@ export const bridgeApi = {
     cmd<Block>("bridge_insert_item_as_block", { itemId, pageId }),
   insertItemAt: (itemId: number, pageId: number, index: number) =>
     cmd<Block[]>("bridge_insert_item_at", { itemId, pageId, index }),
+  insertItemsInOrder: (itemIds: number[], pageId: number) =>
+    cmd<Block[]>("bridge_insert_items_in_order", { itemIds, pageId }),
   pasteClipboardAsBlock: (pageId: number) =>
     cmd<Block>("bridge_paste_clipboard_as_block", { pageId }),
   cropBlockImage: (blockId: number, ratio: string) =>
