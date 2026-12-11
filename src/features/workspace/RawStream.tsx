@@ -240,13 +240,22 @@ export default function RawStream({
           取消选择
         </button>
         {onInsertAll && insertCount > 0 && (
-          <button
-            className="rounded bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] transition hover:opacity-80"
-            onClick={() => onInsertAll(insertOrder())}
-            title="按当前原料顺序（有勾选则按勾选）依次插入右侧当前页"
-          >
-            ⤵ 一键插入 {insertCount} 条
-          </button>
+          <span className="flex items-center gap-1">
+            <button
+              className="rounded bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] transition hover:opacity-80"
+              onClick={() => onInsertAll(insertOrder())}
+              title="按当前列表顺序插入右侧（有勾选则插勾选的）；默认最新在前"
+            >
+              ⤵ 顺序插入 {insertCount} 条
+            </button>
+            <button
+              className="rounded border border-[var(--line)] px-2 py-1 text-[11px] font-medium text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
+              onClick={() => onInsertAll(insertOrder().slice().reverse())}
+              title="按相反顺序插入右侧：最早一条排第一，最新一条排最后"
+            >
+              ⤴ 反序插入
+            </button>
+          </span>
         )}
         {selected.length > 0 && (
           <button
