@@ -10,6 +10,7 @@ pub mod diagnostics;
 pub mod error;
 pub mod events;
 pub mod library;
+pub mod license;
 pub mod media;
 pub mod platform;
 pub mod state;
@@ -133,6 +134,7 @@ pub fn run() {
             commands::bridge::bridge_save_block_image,
             commands::assets::asset_read_data_url,
             commands::assets::asset_store_file,
+            commands::assets::asset_store_background,
             commands::bridge::bridge_insert_media,
             commands::bridge::bridge_import_html,
             commands::bridge::bridge_export_html,
@@ -147,6 +149,9 @@ pub fn run() {
             commands::platform::platform_autostart_status,
             commands::platform::platform_quit,
             commands::platform::platform_app_info,
+            commands::platform::platform_open_url,
+            commands::license::license_status,
+            commands::license::license_activate,
             commands::settings::settings_get,
             commands::settings::settings_set,
             ai::ai_chat,
