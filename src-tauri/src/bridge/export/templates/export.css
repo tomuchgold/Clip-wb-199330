@@ -50,6 +50,17 @@ h1 { font-size: 32px; margin: 0 0 32px; padding-bottom: 16px; border-bottom: 2px
 /* 音频块 */
 .block.audio { width: 100%; margin: 18px 0; }
 .audio-wrap { margin: 18px 0; }
+/* 视频块 */
+.block.video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: 70vh;
+  border-radius: 8px;
+  background: #000;
+  margin: 18px 0;
+}
+.video-wrap { margin: 18px 0; }
 .block.note {
   color: #8a7a66;
   font-size: 13px;
