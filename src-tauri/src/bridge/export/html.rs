@@ -173,6 +173,32 @@ fn free_layer_style(block: &Block) -> String {
     )
 }
 
+/// 把 content_text 里的 `@bg asset:相对路径` 行替换成 `@bg data:image/...;base64,...`，
+/// 使导出的 HTML 自包含。其它背景值（纯色/渐变/data/http）原样保留。
+async fn resolve_bg_assets(text: &str, app_data_dir: &Path) -> AppResult<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("@bg ") {
+            let v = rest.trim();
+            if let Some(rel) = v.strip_prefix("asset:") {
+                let path = app_data_dir.join(rel);
+                if path.exists() {
+                    let data = media_data_uri(app_data_dir, rel, None).await?;
+                    if let Some(uri) = data {
+                        out.push(format!("@bg {}", uri));
+                        continue;
+                    }
+                }
+                // 找不到 asset 文件：丢弃该行，避免引用失效
+                continue;
+            }
+        }
+        out.push(line.to_string());
+    }
+    Ok(out.join("\n"))
+}
+
 /// 把页面序列化为完整 HTML 文档。
 /// output_dir=Some 时，超标音视频会外链复制到该目录的 assets-media/ 子目录。
 pub async fn render(
@@ -181,6 +207,18 @@ pub async fn render(
     ctx: &ExportContext,
     output_dir: Option<&Path>,
 ) -> AppResult<String> {
+    // 预处理块首 @bg asset:相对路径 → data URI（asset_store_background 存的是应用数据目录相对路径）
+    let mut prepared: Vec<Block> = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        let mut b = block.clone();
+        if let Some(text) = b.content_text.as_deref() {
+            let resolved = resolve_bg_assets(text, &ctx.app_data_dir).await?;
+            b.content_text = Some(resolved);
+        }
+        prepared.push(b);
+    }
+    let blocks = &prepared;
+
     let mut images = Vec::with_capacity(blocks.len());
     for block in blocks {
         if block.image_path.as_deref().map(|p| !p.is_empty()).unwrap_or(false) {
@@ -211,6 +249,11 @@ pub async fn render(
             flow_images.push(image);
         }
     }
+
+    // 是否含音视频：决定是否注入浮动播放器脚本
+    let has_av = flow_blocks
+        .iter()
+        .any(|b| is_audio_path(b.image_path.as_deref()) || is_video_path(b.image_path.as_deref()));
 
     // 绝对定位不撑高容器，给页面留够高度，避免自由图片被裁掉
     let page_min_height = free_blocks
@@ -295,6 +338,9 @@ pub async fn render(
                             p class="block note" { "（自由层图片过大，未内嵌）" }
                         }
                     }
+                }
+                @if has_av {
+                    script { (maud::PreEscaped(include_str!("templates/float_player.js"))) }
                 }
             }
         }
@@ -615,7 +661,11 @@ pub(crate) fn render_markdown(text: &str) -> String {
         let t = lines[i].trim();
         if let Some(url) = t.strip_prefix("@bg ") {
             let url = url.trim();
-            if url.starts_with("data:image/") || url.starts_with("http://") || url.starts_with("https://") {
+            if is_hex_color(url) {
+                block_style.push(format!("background-color:{}", url));
+            } else if is_css_gradient(url) {
+                block_style.push(format!("background-image:{}", url));
+            } else if url.starts_with("data:image/") || url.starts_with("http://") || url.starts_with("https://") {
                 block_style.push(format!(
                     "background-image:url(\"{}\");background-size:cover;background-position:center;background-repeat:no-repeat",
                     url.replace('"', "")
@@ -776,6 +826,21 @@ fn is_video_path(path: Option<&str>) -> bool {
         .unwrap_or(false)
 }
 
+fn is_hex_color(s: &str) -> bool {
+    s.len() >= 4
+        && s.len() <= 9
+        && s.starts_with('#')
+        && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn is_css_gradient(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    (lower.starts_with("linear-gradient(")
+        || lower.starts_with("radial-gradient(")
+        || lower.starts_with("conic-gradient("))
+        && s.ends_with(')')
+}
+
 #[cfg(test)]
 mod export_tests {
     use super::*;
@@ -898,6 +963,54 @@ mod export_tests {
         assert!(!h.contains("<p>@align"), "{h}");
         assert!(!h.contains("<p>@bg"), "{h}");
         assert!(h.contains("<strong>居中标题</strong>"), "{h}");
+    }
+
+    #[test]
+    fn block_background_solid_and_gradient_export() {
+        let solid = render_markdown("@bg #dbeafe\n**标题**");
+        assert!(solid.contains("background-color:#dbeafe"), "{solid}");
+        assert!(!solid.contains("<p>@bg"), "{solid}");
+        let grad = render_markdown("@bg linear-gradient(135deg,#fef3c7,#fde68a)\n渐变文字");
+        assert!(grad.contains("background-image:linear-gradient(135deg,#fef3c7,#fde68a)"), "{grad}");
+        assert!(!grad.contains("<p>@bg"), "{grad}");
+        assert!(is_hex_color("#fff") && is_hex_color("#aabbccdd"));
+        assert!(!is_hex_color("red"));
+        assert!(is_css_gradient("linear-gradient(135deg,#fff,#000)"));
+        assert!(is_css_gradient("radial-gradient(circle,#fff,#000)"));
+        assert!(!is_css_gradient("linear-gradient(135deg,#fff,#000"));
+    }
+
+    #[test]
+    fn float_player_injected_for_av_blocks() {
+        use crate::compose::types::BlockType;
+        let base = Block {
+            id: 1, page_id: 1, kind: BlockType::Image, content_text: None,
+            image_path: Some("assets/media/a.mp3".into()), sort_key: 1000.0,
+            free_layer: 0, pos_x: 0.0, pos_y: 0.0, pos_w: 0.0, pos_z: 0,
+            created_at: 0, updated_at: 0,
+        };
+        let ctx = ExportContext {
+            app_data_dir: std::path::PathBuf::from("/nonexistent"),
+        };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        // 音频文件不存在 → media_data_uri 返回 Err？实际 metadata 失败会返回 Err；此处仅验证脚本注入逻辑，用空 path 跳过
+        let mut no_av = base.clone();
+        no_av.image_path = None;
+        let html_no = rt.block_on(render(&Page { id: 1, title: "t".into(), sort_order: 0, created_at: 0, updated_at: 0 }, &[no_av], &ctx, None)).unwrap();
+        assert!(!html_no.contains("clip-dock"), "无音视频不应注入浮窗脚本");
+
+        // 直接验证 has_av 判定分支：用真实存在的假音频文件
+        let dir = std::env::temp_dir().join(format!("clip199_av_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mp3 = dir.join("a.mp3");
+        std::fs::write(&mp3, b"fake").unwrap();
+        let ctx2 = ExportContext { app_data_dir: dir.clone() };
+        let mut with_av = base.clone();
+        with_av.image_path = Some("a.mp3".into());
+        let html = rt.block_on(render(&Page { id: 1, title: "t".into(), sort_order: 0, created_at: 0, updated_at: 0 }, &[with_av], &ctx2, None)).unwrap();
+        assert!(html.contains("clip-dock"), "有音频应注入浮窗脚本");
+        assert!(html.contains("audio"), "{html}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
