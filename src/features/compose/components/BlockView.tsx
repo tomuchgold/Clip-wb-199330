@@ -7,6 +7,7 @@ import { composeApi } from "../api";
 import { layerClass, LAYER_LABEL, useBlockLayer } from "../blockLayer";
 import { useComposeStore } from "../store";
 import type { Block } from "../types";
+import { toneBg, toneOfIndex } from "../../workspace/tone";
 import DividerBlock from "./DividerBlock";
 import ImageBlock from "./ImageBlock";
 import TextBlock from "./TextBlock";
@@ -100,6 +101,8 @@ export default function BlockView({
   const text = block.contentText ?? "";
   const longText = block.type === "text" && (text.split("\n").length > 5 || text.length > 260);
   const layer = layers[block.id] ?? "normal";
+  // 相邻卡片轮换配色，和左侧原料同一套色板；勾选态优先用强调色
+  const tone = toneOfIndex(index);
 
   /** 从当前流式位置原地转为自由层：坐标取块在页面上的实际位置 */
   const makeFree = () => {
@@ -118,24 +121,31 @@ export default function BlockView({
     <div
       ref={setNodeRef}
       data-block-id={block.id}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group relative rounded-lg border px-3 py-2",
+        "group relative rounded-lg border border-l-4 px-3 py-2",
         checked
           ? "border-[var(--accent)] bg-[var(--accent-soft)]"
-          : "border-transparent hover:border-[var(--line)] hover:bg-[var(--panel2)]",
+          : "border-transparent hover:border-[var(--line)]",
         // 整块可以抬到相邻卡片上面 / 沉到下面
         block.type === "image" || hasImage ? layerClass(layer) : "z-10",
         isDragging && "z-40 border-[var(--accent)] bg-[var(--panel)] shadow-lg",
       )}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        borderLeftColor: checked || isDragging ? undefined : tone.bar,
+        backgroundColor:
+          checked || isDragging ? undefined : toneBg(tone, index),
+      }}
       onFocusCapture={() => onFocusBlock?.(block.id)}
       onMouseDown={() => onFocusBlock?.(block.id)}
     >
       {/* 卡片抬头：序号 · 删除 · 拖拽 · 勾选 · 右侧工具 */}
       <div className="mb-1 flex items-center gap-1.5 text-[11px] text-[var(--dim)]">
         <span
-          className="min-w-5 shrink-0 rounded bg-[var(--panel2)] px-1 text-center font-mono text-[10px] leading-4 text-[var(--dim)]"
-          title={`第 ${index} 块`}
+          className="min-w-5 shrink-0 rounded px-1 text-center font-mono text-[10px] font-semibold leading-4 text-[var(--on-accent)]"
+          style={{ backgroundColor: tone.bar }}
+          title={`第 ${index} 块 · 相邻卡片不同色`}
         >
           {index}
         </span>
