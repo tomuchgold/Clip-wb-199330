@@ -97,12 +97,14 @@ function toneOf(ts: number): TimeTone {
 
 export default function RawStream({
   onPick,
+  onInsertAll,
   width,
   compact,
   onTogglePin,
   usedIds,
 }: {
   onPick: (item: LibraryItem) => void;
+  onInsertAll?: (ids: number[]) => void;
   width: number;
   compact: boolean;
   onTogglePin?: (item: LibraryItem) => void;
@@ -168,6 +170,13 @@ export default function RawStream({
 
   const allSelected = shown.length > 0 && shown.every((i) => selected.includes(i.id));
 
+  /** 一键按顺序插入：有勾选就用勾选的，否则用当前全部原料，保持列表顺序 */
+  const insertOrder = (): number[] => {
+    const picked = selected.length > 0 ? shown.filter((i) => selected.includes(i.id)) : shown;
+    return picked.map((i) => i.id);
+  };
+  const insertCount = selected.length > 0 ? shown.filter((i) => selected.includes(i.id)).length : shown.length;
+
   const toggleGroup = (key: string) => {
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -230,6 +239,15 @@ export default function RawStream({
         >
           取消选择
         </button>
+        {onInsertAll && insertCount > 0 && (
+          <button
+            className="rounded bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] transition hover:opacity-80"
+            onClick={() => onInsertAll(insertOrder())}
+            title="按当前原料顺序（有勾选则按勾选）依次插入右侧当前页"
+          >
+            ⤵ 一键插入 {insertCount} 条
+          </button>
+        )}
         {selected.length > 0 && (
           <button
             className="ml-auto rounded bg-[var(--danger-bg)] px-2 py-1 text-[11px] font-medium text-[var(--danger)] transition hover:opacity-80"
