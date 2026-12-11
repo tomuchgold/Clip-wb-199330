@@ -161,6 +161,24 @@ impl BridgeService {
         self.compose.reorder_block(page_id, block.id, index).await
     }
 
+    /// 一键按顺序批量插入：按传入 id 顺序逐个追加到页面末尾，保持原料顺序。
+    /// 单条失败不中断整批（例如素材被删），最后返回成功插入的块。
+    pub async fn insert_items_in_order(
+        &self,
+        item_ids: Vec<i64>,
+        page_id: i64,
+    ) -> AppResult<Vec<Block>> {
+        self.compose.get_page(page_id).await?;
+        let mut inserted = Vec::new();
+        for id in item_ids {
+            match self.insert_item_as_block(id, page_id).await {
+                Ok(block) => inserted.push(block),
+                Err(err) => eprintln!("[clip199] 批量插入原料 {} 失败，已跳过：{}", id, err),
+            }
+        }
+        Ok(inserted)
+    }
+
     /// 插入本地图片或音频：文件复制进 app data，再建块。
     /// 音频复用 Image 块（靠扩展名分流渲染），避免重建 blocks 表的类型约束。
     pub async fn insert_media(&self, page_id: i64, source: &str) -> AppResult<Block> {
