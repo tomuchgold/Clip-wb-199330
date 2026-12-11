@@ -212,7 +212,7 @@ function Workspace() {
     }
   };
 
-  // 一键按顺序把原料插入右侧：ids 已由左侧按当前原料顺序排好
+  // 一键把原料插入右侧：ids 已由左侧按选定顺序排好（顺序或反序）
   const handleInsertAll = async (ids: number[]) => {
     if (ids.length === 0) return;
     try {
@@ -225,7 +225,7 @@ function Workspace() {
       await refreshBlocks(pageId);
       const used = await composeApi.usedItemIds();
       setUsedIds(new Set(used));
-      window.alert(`已按顺序插入 ${inserted.length} 条原料到右侧（跳过 ${ids.length - inserted.length} 条无效项）。`);
+      window.alert(`已插入 ${inserted.length} 条原料到右侧当前页（跳过 ${ids.length - inserted.length} 条无效项）。`);
     } catch (error) {
       showError(String(error));
     }
@@ -259,6 +259,15 @@ function Workspace() {
       return;
     }
     const path = await pickFile(["mp3", "m4a", "wav", "ogg", "flac", "aac"], "音频");
+    if (path) await insertMedia(path).catch((e) => showError(String(e)));
+  };
+
+  const insertVideo = async () => {
+    if (!currentPageId) {
+      showError("请先创建一个页面");
+      return;
+    }
+    const path = await pickFile(["mp4", "webm", "mov", "m4v", "mkv", "avi"], "视频");
     if (path) await insertMedia(path).catch((e) => showError(String(e)));
   };
 
@@ -389,6 +398,13 @@ function Workspace() {
               title="插入本地音频（mp3/wav…）"
             >
               音频
+            </button>
+            <button
+              className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
+              onClick={() => void insertVideo()}
+              title="插入本地视频（mp4/webm…）"
+            >
+              视频
             </button>
             <button
               className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
