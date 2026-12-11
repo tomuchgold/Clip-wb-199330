@@ -157,6 +157,7 @@ pub fn run() {
             commands::online_license::online_config_get,
             commands::online_license::online_config_set,
             commands::online_license::online_test,
+            commands::online_license::online_register,
             commands::online_license::online_login,
             commands::online_license::online_activate,
             commands::online_license::online_logout,
