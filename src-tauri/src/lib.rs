@@ -12,6 +12,7 @@ pub mod events;
 pub mod library;
 pub mod license;
 pub mod media;
+pub mod online_license;
 pub mod platform;
 pub mod state;
 
@@ -152,6 +153,13 @@ pub fn run() {
             commands::platform::platform_open_url,
             commands::license::license_status,
             commands::license::license_activate,
+            commands::online_license::license_status_v2,
+            commands::online_license::online_config_get,
+            commands::online_license::online_config_set,
+            commands::online_license::online_test,
+            commands::online_license::online_login,
+            commands::online_license::online_activate,
+            commands::online_license::online_logout,
             commands::settings::settings_get,
             commands::settings::settings_set,
             ai::ai_chat,
