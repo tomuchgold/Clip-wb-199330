@@ -4,5 +4,6 @@ pub mod capture;
 pub mod compose;
 pub mod library;
 pub mod license;
+pub mod online_license;
 pub mod platform;
 pub mod settings;
