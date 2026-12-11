@@ -11,7 +11,10 @@ use std::path::Path;
 pub struct HtmlExporter;
 
 /// 单个媒体内嵌上限：5MB（超过则压缩图片；音频只能跳过）
+/// 图片内嵌上限（超出后压缩到该阈值以内再内嵌）
 const MAX_INLINE_BYTES: u64 = 5 * 1024 * 1024;
+/// 音视频内嵌上限（20MB 以内直接 base64；超出则外链到 assets-media/）
+const MAX_AV_INLINE_BYTES: u64 = 20 * 1024 * 1024;
 /// 内嵌图片最大边长，超出后按比例缩小
 const MAX_IMAGE_EDGE: u32 = 1600;
 
@@ -28,12 +31,26 @@ fn mime_of(ext: &str) -> &'static str {
         "ogg" => "audio/ogg",
         "flac" => "audio/flac",
         "aac" => "audio/aac",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "m4v" => "video/x-m4v",
+        "mkv" => "video/x-matroska",
+        "avi" => "video/x-msvideo",
         _ => "application/octet-stream",
     }
 }
 
 fn is_audio(ext: &str) -> bool {
     matches!(ext, "mp3" | "m4a" | "wav" | "ogg" | "flac" | "aac")
+}
+
+fn is_video(ext: &str) -> bool {
+    matches!(ext, "mp4" | "webm" | "mov" | "m4v" | "mkv" | "avi")
+}
+
+fn is_av(ext: &str) -> bool {
+    is_audio(ext) || is_video(ext)
 }
 
 /// 把超标图片压成 JPEG：先缩到最大 1600px，再逐档降质量，直到小于 5MB。
@@ -63,8 +80,15 @@ pub(crate) fn compress_image(bytes: &[u8]) -> Option<(String, Vec<u8>)> {
     None
 }
 
-/// 媒体文件 → data URI。图片超过 5MB 自动压缩后内嵌；音频超过则跳过。
-async fn media_data_uri(app_data_dir: &Path, relative: &str) -> AppResult<Option<String>> {
+/// 媒体文件 → 可用于 src 的字符串。
+/// - 图片：≤5MB 直接内嵌，>5MB 自动压缩后内嵌；
+/// - 音视频：≤20MB 内嵌 data URI，>20MB 外链到 assets-media/ 子目录（相对路径）；
+/// - 剪贴板场景 output_dir=None，超标的音视频跳过（返回 None）。
+async fn media_data_uri(
+    app_data_dir: &Path,
+    relative: &str,
+    output_dir: Option<&Path>,
+) -> AppResult<Option<String>> {
     if relative.is_empty() {
         return Ok(None);
     }
@@ -76,15 +100,26 @@ async fn media_data_uri(app_data_dir: &Path, relative: &str) -> AppResult<Option
         .unwrap_or("")
         .to_ascii_lowercase();
 
-    let (final_ext, bytes) = if meta.len() <= MAX_INLINE_BYTES {
+    let limit = if is_av(&ext) {
+        MAX_AV_INLINE_BYTES
+    } else {
+        MAX_INLINE_BYTES
+    };
+
+    let (final_ext, bytes) = if meta.len() <= limit {
         (ext.clone(), tokio::fs::read(&path).await?)
-    } else if !is_audio(&ext) {
+    } else if !is_av(&ext) {
+        // 超标图片：压缩到 5MB 以内再内嵌
         let raw = tokio::fs::read(&path).await?;
         match compress_image(&raw) {
             Some((new_ext, compressed)) => (new_ext, compressed),
             None => return Ok(None),
         }
     } else {
+        // 超标音视频：有输出目录则外链复制，否则跳过
+        if let Some(out_dir) = output_dir {
+            return media_external(&path, &ext, out_dir).await;
+        }
         return Ok(None);
     };
 
@@ -93,6 +128,30 @@ async fn media_data_uri(app_data_dir: &Path, relative: &str) -> AppResult<Option
         mime_of(&final_ext),
         STANDARD.encode(bytes)
     )))
+}
+
+/// 把超标音视频复制到输出目录下的 assets-media/ 子目录，返回相对路径 src。
+/// 文件名用短 hash 避免中文 / 空格 / 重名问题。
+async fn media_external(path: &Path, ext: &str, output_dir: &Path) -> AppResult<Option<String>> {
+    let media_dir = output_dir.join("assets-media");
+    tokio::fs::create_dir_all(&media_dir).await?;
+    let digest = short_hash(&path.to_string_lossy());
+    let file_name = format!("media-{}.{}", digest, ext);
+    let dest = media_dir.join(&file_name);
+    if !dest.exists() {
+        tokio::fs::copy(path, &dest).await?;
+    }
+    Ok(Some(format!("assets-media/{}", file_name)))
+}
+
+/// 路径 → 16 位十六进制短哈希（FNV-1a），用于外链媒体文件名去重。
+fn short_hash(s: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{:016x}", h)
 }
 
 /// 自由层图片的绝对定位样式；与前端 FreeLayerImage 的坐标 / 层级 / 透明度规则一致。
@@ -114,13 +173,24 @@ fn free_layer_style(block: &Block) -> String {
     )
 }
 
-/// 把页面序列化为内嵌图片的完整 HTML 文档。
-pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppResult<String> {
+/// 把页面序列化为完整 HTML 文档。
+/// output_dir=Some 时，超标音视频会外链复制到该目录的 assets-media/ 子目录。
+pub async fn render(
+    page: &Page,
+    blocks: &[Block],
+    ctx: &ExportContext,
+    output_dir: Option<&Path>,
+) -> AppResult<String> {
     let mut images = Vec::with_capacity(blocks.len());
     for block in blocks {
         if block.image_path.as_deref().map(|p| !p.is_empty()).unwrap_or(false) {
             images.push(
-                media_data_uri(&ctx.app_data_dir, block.image_path.as_deref().unwrap_or("")).await?,
+                media_data_uri(
+                    &ctx.app_data_dir,
+                    block.image_path.as_deref().unwrap_or(""),
+                    output_dir,
+                )
+                .await?,
             );
         } else {
             images.push(None);
@@ -173,6 +243,10 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
                                 @if let Some(src) = image {
                                     @if is_audio_path(block.image_path.as_deref()) {
                                         audio class="block audio" controls src=(src) {}
+                                    } @else if is_video_path(block.image_path.as_deref()) {
+                                        div class="block video-wrap" {
+                                            video class="block video" controls preload="metadata" src=(src) {}
+                                        }
                                     } @else {
                                         figure class="block image" {
                                             img src=(src) alt="图片";
@@ -186,13 +260,17 @@ pub async fn render(page: &Page, blocks: &[Block], ctx: &ExportContext) -> AppRe
                                         div class="block audio-wrap" {
                                             audio class="block audio" controls src=(src) {}
                                         }
+                                    } @else if is_video_path(block.image_path.as_deref()) {
+                                        div class="block video-wrap" {
+                                            video class="block video" controls preload="metadata" src=(src) {}
+                                        }
                                     } @else {
                                         figure class="block image" {
                                             img src=(src) alt="图片";
                                         }
                                     }
                                 } @else if block.image_path.is_some() {
-                                    p class="block note" { "（媒体文件过大，未内嵌）" }
+                                    p class="block note" { "（媒体文件过大，未能导出）" }
                                 }
                             },
                             BlockType::Divider => hr class="block divider";
@@ -680,7 +758,8 @@ impl Exporter for HtmlExporter {
         if let Some(parent) = output.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        tokio::fs::write(output, render(page, blocks, ctx).await?).await?;
+        let html = render(page, blocks, ctx, output.parent()).await?;
+        tokio::fs::write(output, html).await?;
         Ok(())
     }
 }
@@ -688,6 +767,12 @@ impl Exporter for HtmlExporter {
 fn is_audio_path(path: Option<&str>) -> bool {
     path.and_then(|p| Path::new(p).extension().and_then(|s| s.to_str()))
         .map(|e| is_audio(&e.to_ascii_lowercase()))
+        .unwrap_or(false)
+}
+
+fn is_video_path(path: Option<&str>) -> bool {
+    path.and_then(|p| Path::new(p).extension().and_then(|s| s.to_str()))
+        .map(|e| is_video(&e.to_ascii_lowercase()))
         .unwrap_or(false)
 }
 
@@ -719,6 +804,55 @@ mod export_tests {
         assert!(style.contains("width:360px"), "{style}");
         // 流层 z-index=0，自由层统一 +10：-3 → 7，仍在文字下面
         assert!(style.contains("z-index:7"), "{style}");
+    }
+
+    #[test]
+    fn video_detection_and_mime() {
+        assert!(is_video("mp4"));
+        assert!(is_video("webm"));
+        assert!(!is_video("mp3"));
+        assert!(is_av("mp3") && is_av("mp4"));
+        assert_eq!(mime_of("mp4"), "video/mp4");
+        assert_eq!(mime_of("webm"), "video/webm");
+        assert!(is_video_path(Some("assets/media/a.MP4")));
+        assert!(!is_video_path(Some("assets/media/a.mp3")));
+    }
+
+    /// 超标音视频外链：复制到 assets-media/ 并返回相对路径 src。
+    #[tokio::test]
+    async fn externalizes_media_to_sidecar_dir() {
+        let base = std::env::temp_dir().join(format!("clip199_media_test_{}", std::process::id()));
+        let src_dir = base.join("src");
+        let out_dir = base.join("out");
+        let _ = tokio::fs::remove_dir_all(&base).await;
+        tokio::fs::create_dir_all(&src_dir).await.unwrap();
+
+        let src = src_dir.join("视频.mp4");
+        tokio::fs::write(&src, b"fake mp4 bytes").await.unwrap();
+
+        let href = media_external(&src, "mp4", &out_dir).await.unwrap().unwrap();
+        assert!(href.starts_with("assets-media/media-"), "{href}");
+        assert!(href.ends_with(".mp4"), "{href}");
+        let dest = out_dir.join(&href);
+        assert!(dest.exists(), "外链文件应被复制到输出目录");
+        assert_eq!(tokio::fs::read(&dest).await.unwrap(), b"fake mp4 bytes");
+
+        // 同路径重复调用不报错（幂等）
+        let href2 = media_external(&src, "mp4", &out_dir).await.unwrap().unwrap();
+        assert_eq!(href, href2);
+
+        let _ = tokio::fs::remove_dir_all(&base).await;
+    }
+
+    #[test]
+    fn short_hash_is_stable_and_hex() {
+        let a = short_hash("assets/media/视频.mp4");
+        let b = short_hash("assets/media/视频.mp4");
+        let c = short_hash("assets/media/别的.mp4");
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_eq!(a.len(), 16);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
     }
 
     #[test]
@@ -790,7 +924,7 @@ mod export_tests {
         if !std::path::Path::new(path).exists() {
             return; // 测试图由外部脚本生成，缺失时跳过
         }
-        let uri = media_data_uri(std::path::Path::new("/tmp"), "big_noise.png")
+        let uri = media_data_uri(std::path::Path::new("/tmp"), "big_noise.png", None)
             .await
             .expect("压缩失败")
             .expect("应返回内嵌 data URI");
