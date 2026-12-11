@@ -26,14 +26,16 @@ const APP_NAME = "clip19933027884";
 function LicenseBadge({ onClick }: { onClick: () => void }) {
   const [s, setS] = useState<LicenseStatus | null>(null);
   useEffect(() => {
-    void licenseApi.status().then(setS).catch(() => setS(null));
+    void licenseApi.statusV2().then(setS).catch(() => setS(null));
   }, []);
   if (!s) return null;
-  const text = s.permanent
-    ? "已授权"
-    : s.activated
-      ? "已激活"
-      : `试用 ${s.trialDaysLeft} 天`;
+  const text = s.source === "online"
+    ? "在线授权"
+    : s.permanent
+      ? "已授权"
+      : s.activated
+        ? "已激活"
+        : `试用 ${s.trialDaysLeft} 天`;
   return (
     <button
       onClick={onClick}
