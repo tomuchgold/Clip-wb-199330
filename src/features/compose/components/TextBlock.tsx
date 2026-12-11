@@ -108,6 +108,9 @@ export default function TextBlock({
 
   useEffect(() => {
     if (pendingEditId === blockId) {
+      setBgPicker(false);
+      setMenu(null);
+      setAiOpen(false);
       setEditing(true);
       requestEdit(null);
     }
@@ -274,12 +277,19 @@ export default function TextBlock({
       pos = null;
     }
     caretRef.current = pos;
+    // 进入编辑态先清空所有浮层，避免上次的背景/菜单状态残留导致刚进来就弹窗。
+    setBgPicker(false);
+    setMenu(null);
+    setAiOpen(false);
     setEditing(true);
   };
 
   /** 写入块级背景值（纯色 / 渐变 / asset:相对路径），value 里只存短串，避免大 base64 卡死 */
   const applyBackgroundValue = (bg: string | null) => {
-    setValue(setBlockDirective(value, "bg", bg));
+    const next = setBlockDirective(value, "bg", bg);
+    setValue(next);
+    // 立即提交，避免点弹窗背景导致 textarea 失焦、editing 结束前夕值丢失。
+    onCommit(next);
     setBgPicker(false);
   };
 
@@ -629,7 +639,11 @@ export default function TextBlock({
       />
     )}
     {bgPicker && (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50" onClick={() => setBgPicker(false)}>
+      <div
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50"
+        onMouseDown={keepFocus}
+        onClick={() => setBgPicker(false)}
+      >
         <div
           className="max-h-[86vh] w-[600px] overflow-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-2xl"
           onClick={(e) => e.stopPropagation()}
