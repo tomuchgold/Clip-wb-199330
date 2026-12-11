@@ -26,6 +26,25 @@ pub fn platform_quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// 用系统默认浏览器打开外部链接（如官网）。
+#[tauri::command]
+pub fn platform_open_url(url: String) -> AppResult<()> {
+    // 仅允许 http/https，避免误传本地路径或危险协议
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(crate::error::AppError::Invalid(
+            "只允许打开 http/https 链接".to_string(),
+        ));
+    }
+    // 用系统默认浏览器打开（不依赖额外 Tauri feature）
+    #[cfg(target_os = "windows")]
+    std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn()?;
+    #[cfg(target_os = "macos")]
+    std::process::Command::new("open").arg(&url).spawn()?;
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    std::process::Command::new("xdg-open").arg(&url).spawn()?;
+    Ok(())
+}
+
 /// 返回对外展示的应用名与版本号，供界面显示。
 #[tauri::command]
 pub fn platform_app_info(app: AppHandle) -> serde_json::Value {
