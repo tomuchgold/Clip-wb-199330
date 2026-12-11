@@ -155,6 +155,44 @@ pub async fn test_connection(base: &str) -> AppResult<String> {
     )))
 }
 
+/// 软件端注册账号：调 api.php?action=register，注册成功后直接缓存 token（相当于自动登录）。
+/// catchnovel 注册后 status=pending，但 token 已签发，用户可立即登录留言区发付款截图。
+pub async fn register(
+    base: &str,
+    device_id: &str,
+    email: &str,
+    password: &str,
+    repo: &SqliteSettingsRepository,
+) -> AppResult<OnlineStatus> {
+    let email = email.trim();
+    if email.is_empty() || password.is_empty() {
+        return Err(AppError::Invalid("请输入邮箱和密码".into()));
+    }
+    let form = serde_json::json!({
+        "email": email,
+        "password": password,
+        "device_id": device_id,
+    });
+    let resp = client()?
+        .post(endpoint(base, "register"))
+        .json(&form)
+        .send()
+        .await
+        .map_err(|e| AppError::Invalid(format!("无法连接授权服务器: {e}")))?;
+    let data = parse_response(resp).await?;
+    let token = data
+        .token
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| AppError::Invalid("服务器未返回登录令牌".into()))?;
+    repo.set(KEY_TOKEN, &token).await?;
+    repo.set(KEY_EMAIL, email).await?;
+
+    let mut out = status_from_access(data.access.as_ref(), email);
+    out.logged_in = true;
+    out.message = "注册成功，请在网页购买页登录后发送付款截图".into();
+    Ok(out)
+}
+
 /// 登录并缓存 token。返回在线状态。
 pub async fn login(
     base: &str,
