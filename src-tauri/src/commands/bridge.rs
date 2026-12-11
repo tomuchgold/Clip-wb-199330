@@ -38,6 +38,17 @@ pub async fn bridge_insert_item_at(
 }
 
 #[tauri::command]
+pub async fn bridge_insert_items_in_order(
+    item_ids: Vec<i64>,
+    page_id: i64,
+    state: State<'_, AppState>,
+) -> AppResult<Vec<Block>> {
+    BridgeService::new(state.pool.clone(), state.app_data_dir.clone())
+        .insert_items_in_order(item_ids, page_id)
+        .await
+}
+
+#[tauri::command]
 pub async fn bridge_crop_block_image(
     block_id: i64,
     ratio: String,
