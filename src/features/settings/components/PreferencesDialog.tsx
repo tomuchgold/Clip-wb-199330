@@ -9,20 +9,12 @@ import {
   type LicenseStatus,
   type OnlineConfig,
 } from "../../license/api";
+import { normalizeBuyPageUrl } from "../../license/buyUrl";
 
 /** 购买页覆盖地址存这里；留空表示跟随授权服务器自动生成 */
 const BUY_PAGE_SETTING_KEY = "license.buyPageUrl";
-
-/** 默认按“服务器地址/buy.php”推导；兼容用户误填成 api.php 或带尾斜杠。 */
-function deriveBuyPageUrl(apiBase: string | null | undefined): string {
-  const base = (apiBase ?? "")
-    .trim()
-    .replace(/\/+$/, "")
-    .replace(/\/api\.php$/i, "")
-    .replace(/\/api$/i, "")
-    .replace(/\/+$/, "");
-  return base ? `${base}/buy.php` : "";
-}
+/** 官网地址：发码/发货通知在这里公布，购买流程提示用户时刻关注 */
+const OFFICIAL_SITE_URL = "https://gooli.fun";
 
 export default function PreferencesDialog({
   open,
@@ -127,7 +119,7 @@ export default function PreferencesDialog({
       setLicense(s);
       setPassword("");
       setAuthMode("login");
-      setMsg("注册成功，已自动登录。请到购买页用此邮箱登录并发送付款截图。");
+      setMsg("注册成功，已自动登录。请到购买页用此邮箱登录并发付款截图，随后时刻关注官网 gooli.fun 的发货通知，收到授权码回来激活。");
     } catch (e) {
       showError(String(e));
     } finally {
@@ -135,8 +127,9 @@ export default function PreferencesDialog({
     }
   };
 
-  /** 实际打开的购买页：单独配置优先，否则跟随当前服务器地址 */
-  const buyPageUrl = () => buyPageOverride.trim() || deriveBuyPageUrl(cfg?.apiBase ?? apiBase);
+  /** 实际打开的购买页：单独配置优先，否则跟随当前服务器地址；无论来源都保证补上 buy.php */
+  const buyPageUrl = () =>
+    normalizeBuyPageUrl(buyPageOverride.trim() || (cfg?.apiBase ?? apiBase));
 
   const saveBuyPage = async () => {
     const value = buyPageOverride.trim();
@@ -150,10 +143,10 @@ export default function PreferencesDialog({
       }
     }
     try {
-      await settingsApi.set(BUY_PAGE_SETTING_KEY, value);
-      setBuyPageOverride(value);
+      await settingsApi.set(BUY_PAGE_SETTING_KEY, value.trim());
+      setBuyPageOverride(value.trim());
       setSavedBuyPageOverride(value);
-      setMsg(value ? `购买页已设为 ${value}` : `购买页将跟随服务器：${deriveBuyPageUrl(cfg?.apiBase ?? apiBase)}`);
+      setMsg(value ? `购买页已设为 ${normalizeBuyPageUrl(value)}` : `购买页将跟随服务器：${normalizeBuyPageUrl(cfg?.apiBase ?? apiBase)}`);
     } catch (e) {
       showError(String(e));
     }
@@ -257,14 +250,24 @@ export default function PreferencesDialog({
           </div>
           <p className="mb-2 text-xs leading-relaxed text-[var(--dim)]">
             可以直接在本软件注册账号，付款后到购买页用同一邮箱登录并发付款截图，收到授权码回来激活即可。授权码绑定设备，可远程续费/吊销。本软件只保存登录令牌。
+            <span className="font-semibold text-[var(--accent)]"> 付款/留言后请时刻关注官网（gooli.fun）的发货通知</span>，管理员在那里公布授权码。
           </p>
-          <button
-            onClick={openBuyPage}
-            title={buyPageUrl()}
-            className="mb-1 w-full rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20"
-          >
-            🌐 打开购买页 / 留言发付款截图
-          </button>
+          <div className="mb-1 flex gap-2">
+            <button
+              onClick={openBuyPage}
+              title={buyPageUrl()}
+              className="min-w-0 flex-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20"
+            >
+              🌐 打开购买页 / 留言发付款截图
+            </button>
+            <button
+              onClick={() => void platformApi.openUrl(OFFICIAL_SITE_URL).catch((e) => showError(String(e)))}
+              title={`打开官网 ${OFFICIAL_SITE_URL} 查看发货通知`}
+              className="shrink-0 rounded-md border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+            >
+              官网
+            </button>
+          </div>
           <p className="mb-2 truncate text-[10px] text-[var(--dim)]" title={buyPageUrl()}>
             购买页：{buyPageUrl() || "（未设置）"}
           </p>
@@ -304,7 +307,7 @@ export default function PreferencesDialog({
             <input
               value={buyPageOverride}
               onChange={(e) => setBuyPageOverride(e.target.value)}
-              placeholder={`购买页地址（留空自动用 ${deriveBuyPageUrl(cfg?.apiBase ?? apiBase) || "服务器地址/buy.php"}）`}
+              placeholder={`购买页地址（留空自动用 ${normalizeBuyPageUrl(cfg?.apiBase ?? apiBase) || "服务器地址/buy.php"}）`}
               className="min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--input)] px-2 py-1.5 font-mono text-xs text-[var(--text)] outline-none focus:border-[var(--accent)]"
             />
             <button
@@ -317,7 +320,7 @@ export default function PreferencesDialog({
             </button>
           </div>
           <p className="mb-2 text-[10px] leading-relaxed text-[var(--dim)]">
-            留空时自动把上面的服务器地址拼成 /buy.php；自部署新站要单独用别的购买页时填这里。
+            留空时自动跟随服务器地址；填写时会自动补成 /buy.php（兼容误填 api.php）。打开购买页前会显示实际地址，付款后请时刻关注官网 gooli.fun 的发货通知。
           </p>
 
           {online?.loggedIn ? (
@@ -399,7 +402,7 @@ export default function PreferencesDialog({
               </div>
               <p className="text-[10px] leading-relaxed text-[var(--dim)]">
                 {authMode === "register"
-                  ? "注册后立即登录。接着点上方「打开购买页」，付款并用此邮箱留言发截图，收到码回来激活。"
+                  ? "注册后立即登录。接着点上方「打开购买页」，付款并用此邮箱留言发截图；付款后请时刻关注官网 gooli.fun 的发货通知，收到码回来激活。"
                   : "已有账号直接登录。还没有账号？切到「注册新账号」在这里就能注册。"}
               </p>
             </div>
