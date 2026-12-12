@@ -203,6 +203,49 @@ async fn resolve_bg_assets(text: &str, app_data_dir: &Path) -> AppResult<String>
     Ok(out.join("\n"))
 }
 
+/// 卡片配色：与前端 tone.ts 的六组柔和色板严格一致（bar 色条 + 奇偶背景）。
+const CARD_TONES: [(&str, &str, &str); 6] = [
+    ("#7c8cf8", "rgba(124, 140, 248, 0.06)", "rgba(124, 140, 248, 0.11)"),
+    ("#d39a24", "rgba(211, 154, 36, 0.06)", "rgba(211, 154, 36, 0.12)"),
+    ("#3aa9a0", "rgba(58, 169, 160, 0.06)", "rgba(58, 169, 160, 0.11)"),
+    ("#e070a5", "rgba(224, 112, 165, 0.06)", "rgba(224, 112, 165, 0.11)"),
+    ("#4c9be8", "rgba(76, 155, 232, 0.06)", "rgba(76, 155, 232, 0.11)"),
+    ("#8b7ce8", "rgba(139, 124, 232, 0.06)", "rgba(139, 124, 232, 0.11)"),
+];
+
+/// 序号从 1 开始，转 0 基索引轮换色板。
+fn card_tone(index: usize) -> (&'static str, &'static str) {
+    let t = CARD_TONES[(index.saturating_sub(1)) % CARD_TONES.len()];
+    let bg = if index % 2 == 0 { t.2 } else { t.1 };
+    (t.0, bg)
+}
+
+/// 卡片抬头里的类型标签，与 BlockView 的 label 一致。
+fn card_label(block: &Block) -> &'static str {
+    match block.kind {
+        BlockType::Text => "文字",
+        BlockType::Image => {
+            if is_audio_path(block.image_path.as_deref()) {
+                "音频"
+            } else if is_video_path(block.image_path.as_deref()) {
+                "视频"
+            } else {
+                "图片"
+            }
+        }
+        BlockType::Divider => "分隔线",
+    }
+}
+
+/// 编辑器里长文本才显示「折叠」按钮，这里同构判定。
+fn is_long_text(block: &Block) -> bool {
+    if !matches!(block.kind, BlockType::Text) {
+        return false;
+    }
+    let t = block.content_text.as_deref().unwrap_or("");
+    t.lines().count() > 5 || t.chars().count() > 260
+}
+
 /// 给已有的 `<h2>/<h3>` 追加稳定锚点 id，供浮动目录跳转。
 /// render_markdown 生成的标题标签格式固定，这里做一次线性扫描即可，不改动渲染规则本身，
 /// 因此前端同构渲染与既有测试都不受影响。序号跨块递增，保证整页唯一。
@@ -331,49 +374,70 @@ pub async fn render(
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { (title) };
-                style { (include_str!("templates/export.css")) }
+                style { (maud::PreEscaped(include_str!("templates/export.css"))) }
+                style { (maud::PreEscaped(include_str!("templates/cards.css"))) }
             }
             body {
                 main class="page" style=(page_style) {
                     h1 { (title) };
-                    @for (block, image) in flow_blocks.iter().zip(flow_images.iter()) {
-                        @match block.kind {
-                            BlockType::Text => div class="block text" {
-                                (maud::PreEscaped(add_heading_ids(&render_markdown(block.content_text.as_deref().unwrap_or("")), &mut heading_seq)))
-                                @if let Some(src) = image {
-                                    @if is_audio_path(block.image_path.as_deref()) {
-                                        audio class="block audio" controls src=(src) {}
-                                    } @else if is_video_path(block.image_path.as_deref()) {
-                                        div class="block video-wrap" {
-                                            video class="block video" controls preload="metadata" src=(src) {}
-                                        }
-                                    } @else {
-                                        figure class="block image" {
-                                            img src=(src) alt="图片";
-                                        }
+                    div class="clip-cards" {
+                        @for (idx, (block, image)) in flow_blocks.iter().zip(flow_images.iter()).enumerate() {
+                            @let card_no = idx + 1;
+                            @let (bar, bg) = card_tone(card_no);
+                            div class="clip-card" style=(format!("border-left-color:{};background-color:{}", bar, bg)) {
+                                div class="clip-card-head" {
+                                    span class="clip-card-num" style=(format!("background-color:{}", bar)) { (card_no) };
+                                    span class="clip-card-del" { "删除" };
+                                    span class="clip-card-label" { (format!("⋮⋮ {}", card_label(block))) };
+                                    span class="clip-card-check" {
+                                        span class="box" {}; "选"
+                                    };
+                                    span class="clip-card-tools" {
+                                        @if matches!(block.kind, BlockType::Text) { span class="act" { "源码" }; }
+                                        @if is_long_text(block) { span class="act" { "折叠" }; }
+                                    };
+                                }
+                                div class="clip-card-body" {
+                                    @match block.kind {
+                                        BlockType::Text => {
+                                            (maud::PreEscaped(add_heading_ids(&render_markdown(block.content_text.as_deref().unwrap_or("")), &mut heading_seq)))
+                                            @if let Some(src) = image {
+                                                @if is_audio_path(block.image_path.as_deref()) {
+                                                    audio class="block audio" controls src=(src) {}
+                                                } @else if is_video_path(block.image_path.as_deref()) {
+                                                    div class="block video-wrap" {
+                                                        video class="block video" controls preload="metadata" src=(src) {}
+                                                    }
+                                                } @else {
+                                                    figure class="block image" {
+                                                        img src=(src) alt="图片";
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        BlockType::Image => {
+                                            @if let Some(src) = image {
+                                                @if is_audio_path(block.image_path.as_deref()) {
+                                                    div class="block audio-wrap" {
+                                                        audio class="block audio" controls src=(src) {}
+                                                    }
+                                                } @else if is_video_path(block.image_path.as_deref()) {
+                                                    div class="block video-wrap" {
+                                                        video class="block video" controls preload="metadata" src=(src) {}
+                                                    }
+                                                } @else {
+                                                    figure class="block image" {
+                                                        img src=(src) alt="图片";
+                                                    }
+                                                }
+                                            } @else if block.image_path.is_some() {
+                                                p class="block note" { "（媒体文件过大，未能导出）" }
+                                            }
+                                        },
+                                        BlockType::Divider => hr class="divider-card";
                                     }
                                 }
-                            },
-                            BlockType::Image => {
-                                @if let Some(src) = image {
-                                    @if is_audio_path(block.image_path.as_deref()) {
-                                        div class="block audio-wrap" {
-                                            audio class="block audio" controls src=(src) {}
-                                        }
-                                    } @else if is_video_path(block.image_path.as_deref()) {
-                                        div class="block video-wrap" {
-                                            video class="block video" controls preload="metadata" src=(src) {}
-                                        }
-                                    } @else {
-                                        figure class="block image" {
-                                            img src=(src) alt="图片";
-                                        }
-                                    }
-                                } @else if block.image_path.is_some() {
-                                    p class="block note" { "（媒体文件过大，未能导出）" }
-                                }
-                            },
-                            BlockType::Divider => hr class="block divider";
+                            }
                         }
                     }
                     @for (block, image) in free_blocks.iter().zip(free_images.iter()) {
@@ -997,6 +1061,60 @@ mod export_tests {
         assert_ne!(a, c);
         assert_eq!(a.len(), 16);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[tokio::test]
+    async fn card_style_export_matches_editor() {
+        let ctx = ExportContext {
+            app_data_dir: std::path::PathBuf::from("/nonexistent"),
+        };
+        let page = Page {
+            id: 1,
+            title: "卡片导出".into(),
+            sort_order: 0,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let base = Block {
+            id: 1,
+            page_id: 1,
+            kind: BlockType::Text,
+            content_text: None,
+            image_path: None,
+            sort_key: 0.0,
+            free_layer: 0,
+            pos_x: 0.0,
+            pos_y: 0.0,
+            pos_w: 0.0,
+            pos_z: 0,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let mut b1 = base.clone();
+        b1.id = 1;
+        b1.content_text = Some("# 标题\n正文".into());
+        let mut b2 = base.clone();
+        b2.id = 2;
+        b2.content_text = Some("第二块".into());
+        let mut b3 = base.clone();
+        b3.id = 3;
+        b3.kind = BlockType::Divider;
+
+        let html = render(&page, &[b1, b2, b3], &ctx, None).await.unwrap();
+        // 卡片外壳 + 卡片样式表
+        assert!(html.contains("clip-cards"), "{html}");
+        assert!(html.contains("clip-card-head") && html.contains("clip-card-body"), "{html}");
+        // 序号 1/2/3 徽章
+        assert!(html.contains(">1</span>") && html.contains(">2</span>") && html.contains(">3</span>"), "{html}");
+        // 相邻卡片色板不同：第一块蓝色条，第二块橙黄条
+        assert!(html.contains("border-left-color:#7c8cf8"), "{html}");
+        assert!(html.contains("border-left-color:#d39a24"), "{html}");
+        // 抬头文字
+        assert!(html.contains("删除") && html.contains("⋮⋮ 文字") && html.contains("源码"), "{html}");
+        // 正文仍渲染 Markdown 且带锚点
+        assert!(html.contains("<h2 id=\"clip-sec-1\">"), "{html}");
+        // 卡片样式表被注入
+        assert!(html.contains(".clip-card{") || html.contains(".clip-card {"), "{html}");
     }
 
     #[test]
