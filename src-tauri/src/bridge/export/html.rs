@@ -203,6 +203,41 @@ async fn resolve_bg_assets(text: &str, app_data_dir: &Path) -> AppResult<String>
     Ok(out.join("\n"))
 }
 
+/// 给已有的 `<h2>/<h3>` 追加稳定锚点 id，供浮动目录跳转。
+/// render_markdown 生成的标题标签格式固定，这里做一次线性扫描即可，不改动渲染规则本身，
+/// 因此前端同构渲染与既有测试都不受影响。序号跨块递增，保证整页唯一。
+fn add_heading_ids(html: &str, seq: &mut usize) -> String {
+    let mut out = String::with_capacity(html.len() + 64);
+    let mut rest = html;
+    loop {
+        let p2 = rest.find("<h2>");
+        let p3 = rest.find("<h3>");
+        let (pos, level) = match (p2, p3) {
+            (Some(a), Some(b)) => {
+                if a <= b {
+                    (a, 2u8)
+                } else {
+                    (b, 3u8)
+                }
+            }
+            (Some(a), None) => (a, 2),
+            (None, Some(b)) => (b, 3),
+            (None, None) => break,
+        };
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + 4..]; // "<h2>"/"<h3>" 都是 4 字节
+        let close = if level == 2 { "</h2>" } else { "</h3>" };
+        let end = after.find(close).unwrap_or(after.len());
+        *seq += 1;
+        out.push_str(&format!("<h{} id=\"clip-sec-{}\">", level, seq));
+        out.push_str(&after[..end]);
+        out.push_str(close);
+        rest = &after[end + close.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// 把页面序列化为完整 HTML 文档。
 /// output_dir=Some 时，超标音视频会外链复制到该目录的 assets-media/ 子目录。
 pub async fn render(
@@ -264,6 +299,19 @@ pub async fn render(
         .iter()
         .any(|b| is_audio_path(b.image_path.as_deref()) || is_video_path(b.image_path.as_deref()));
 
+    // 是否含 Markdown 标题：决定是否注入浮动目录脚本
+    let has_heading = blocks.iter().any(|b| {
+        b.content_text.as_deref().map_or(false, |text| {
+            text.lines().any(|l| {
+                let t = l.trim();
+                t.starts_with("# ") || t.starts_with("## ") || t.starts_with("### ")
+            })
+        })
+    });
+
+    // 给正文标题生成稳定锚点 id（跨块递增），供浮动目录跳转。
+    let mut heading_seq = 0usize;
+
     // 绝对定位不撑高容器，给页面留够高度，避免自由图片被裁掉
     let page_min_height = free_blocks
         .iter()
@@ -291,7 +339,7 @@ pub async fn render(
                     @for (block, image) in flow_blocks.iter().zip(flow_images.iter()) {
                         @match block.kind {
                             BlockType::Text => div class="block text" {
-                                (maud::PreEscaped(render_markdown(block.content_text.as_deref().unwrap_or(""))))
+                                (maud::PreEscaped(add_heading_ids(&render_markdown(block.content_text.as_deref().unwrap_or("")), &mut heading_seq)))
                                 @if let Some(src) = image {
                                     @if is_audio_path(block.image_path.as_deref()) {
                                         audio class="block audio" controls src=(src) {}
@@ -338,7 +386,7 @@ pub async fn render(
                                 @if let Some(text) = block.content_text.as_deref() {
                                     @if !text.trim().is_empty() {
                                         div class="free-text" {
-                                            (maud::PreEscaped(render_markdown(text)))
+                                            (maud::PreEscaped(add_heading_ids(&render_markdown(text), &mut heading_seq)))
                                         }
                                     }
                                 }
@@ -350,6 +398,9 @@ pub async fn render(
                 }
                 @if has_av {
                     script { (maud::PreEscaped(include_str!("templates/float_player.js"))) }
+                }
+                @if has_heading {
+                    script { (maud::PreEscaped(include_str!("templates/toc.js"))) }
                 }
             }
         }
@@ -946,6 +997,72 @@ mod export_tests {
         assert_ne!(a, c);
         assert_eq!(a.len(), 16);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn heading_anchors_are_stable_and_unique() {
+        // 标题按出现顺序拿到唯一 id，正文普通段落不受影响
+        let h = render_markdown("# 概览\n正文\n## 细节\n### 小结\n# 结尾");
+        let anchored = add_heading_ids(&h, &mut 0);
+        assert!(anchored.contains("id=\"clip-sec-1\""), "{anchored}");
+        assert!(anchored.contains("id=\"clip-sec-2\""), "{anchored}");
+        assert!(anchored.contains("id=\"clip-sec-3\""), "{anchored}");
+        assert!(anchored.contains("id=\"clip-sec-4\""), "{anchored}");
+        // # 与 ## 都渲染成 h2，### 渲染成 h3，锚点都要覆盖
+        assert!(anchored.contains("<h2 id=\"clip-sec-1\">"), "{anchored}");
+        assert!(anchored.contains("<h3 id=\"clip-sec-3\">"), "{anchored}");
+        // 序号跨调用连续递增，保证整页唯一
+        let mut seq = 10;
+        let a = add_heading_ids(&render_markdown("# A"), &mut seq);
+        let b = add_heading_ids(&render_markdown("## B"), &mut seq);
+        assert!(a.contains("id=\"clip-sec-11\""), "{a}");
+        assert!(b.contains("id=\"clip-sec-12\""), "{b}");
+        // 无标题的正文不加 id
+        let none = add_heading_ids(&render_markdown("**粗体**段落"), &mut 0);
+        assert!(!none.contains("clip-sec-"), "{none}");
+    }
+
+    #[tokio::test]
+    async fn toc_script_injected_only_when_headings_present() {
+        let ctx = ExportContext {
+            app_data_dir: std::path::PathBuf::from("/nonexistent"),
+        };
+        let page = Page {
+            id: 1,
+            title: "带目录的页面".into(),
+            sort_order: 0,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let base = Block {
+            id: 1,
+            page_id: 1,
+            kind: BlockType::Text,
+            content_text: None,
+            image_path: None,
+            sort_key: 0.0,
+            free_layer: 0,
+            pos_x: 0.0,
+            pos_y: 0.0,
+            pos_w: 0.0,
+            pos_z: 0,
+            created_at: 0,
+            updated_at: 0,
+        };
+        // 含标题：注入目录脚本 + 锚点
+        let mut with_h = base.clone();
+        with_h.content_text = Some("# 第一章\n内容\n## 1.1 小节".into());
+        let html = render(&page, &[with_h], &ctx, None).await.unwrap();
+        assert!(html.contains("clip-toc-style"), "应注入目录样式");
+        assert!(html.contains("clip-sec-1"), "标题应带锚点 id");
+        assert!(html.contains("页面目录"), "应注入目录面板");
+
+        // 无标题：不注入目录脚本
+        let mut no_h = base.clone();
+        no_h.content_text = Some("纯文本，没有标题".into());
+        let html2 = render(&page, &[no_h], &ctx, None).await.unwrap();
+        assert!(!html2.contains("clip-toc-style"), "无标题不应注入目录");
+        assert!(!html2.contains("id=\"clip-sec-"), "无标题不应有锚点");
     }
 
     #[test]
