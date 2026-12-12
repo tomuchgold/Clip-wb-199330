@@ -103,6 +103,11 @@ export const useRawStore = create<RawStore>((set, get) => ({
       if (!p.duplicate) get().push(p.item);
     });
     cleanups.push(off1);
+    // 原料被其它窗口（如监视小窗）删除/置顶后，重新加载列表保持一致
+    const off2 = await subscribe<void>(EVENTS.libraryChanged, () => {
+      void get().load();
+    });
+    cleanups.push(off2);
     return () => cleanups.forEach((fn) => fn());
   },
 }));

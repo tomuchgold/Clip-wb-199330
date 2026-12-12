@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { subscribe, EVENTS } from "../../../app/events";
 import EmptyState from "../../../shared/ui/EmptyState";
 import { bridgeApi } from "../../bridge/api";
+import { libraryApi } from "../../library/api";
 import { useDndSensors } from "../dnd/sensors";
 import { verticalListSortingStrategy } from "../dnd/sortable";
 import { markdownToHtml } from "../markdown";
@@ -47,6 +48,7 @@ export default function ComposerCanvas({
   const sensors = useDndSensors();
   const [titleDraft, setTitleDraft] = useState("");
   const [titleFocus, setTitleFocus] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
   useEffect(() => {
     // 单窗口模式下由 Workspace 统一加载页面与订阅事件，避免重复刷新
@@ -122,27 +124,75 @@ export default function ComposerCanvas({
       .catch(() => undefined);
   };
 
-  // 原生 DnD：左侧原料拖到块之间的放置区
+  // 原生 DnD：原料拖到块之间的放置区。
+  // 同窗口（左侧原料流）走 dataTransfer；跨窗口（监视小窗）走 Rust 全局槽中转。
   const handleDrop = (e: React.DragEvent, index: number) => {
     e.preventDefault();
     const raw = e.dataTransfer.getData("application/x-clip199-item");
-    if (!raw) return;
-    const itemId = Number(raw);
-    if (!Number.isFinite(itemId)) return;
-    void bridgeApi
-      .insertItemAt(itemId, currentPageId, index)
-      .then(() => refreshBlocks(currentPageId))
+    if (raw) {
+      const itemId = Number(raw);
+      if (Number.isFinite(itemId)) {
+        void bridgeApi
+          .insertItemAt(itemId, currentPageId, index)
+          .then(() => refreshBlocks(currentPageId))
+          .catch(() => undefined);
+      }
+      return;
+    }
+    // 跨窗口拖拽：取走监视小窗在 Rust 侧登记的原料 id
+    void libraryApi
+      .dragTake()
+      .then((itemId) => {
+        if (itemId == null) return;
+        void bridgeApi
+          .insertItemAt(itemId, currentPageId, index)
+          .then(() => refreshBlocks(currentPageId))
+          .catch(() => undefined);
+      })
+      .catch(() => undefined);
+  };
+
+  // 画布兜底 drop：拖到放置窄条之外时插入到末尾，方便跨窗口拖拽粗放命中
+  const handleCanvasDrop = (e: React.DragEvent) => {
+    setDragOver(false);
+    // 若落点本身就是放置窄条，交给窄条处理，避免重复插入
+    if ((e.target as HTMLElement).dataset.clipDropZone === "1") return;
+    e.preventDefault();
+    const raw = e.dataTransfer.getData("application/x-clip199-item");
+    if (raw) {
+      const itemId = Number(raw);
+      if (Number.isFinite(itemId)) {
+        void bridgeApi
+          .insertItemAt(itemId, currentPageId, flowBlocks.length)
+          .then(() => refreshBlocks(currentPageId))
+          .catch(() => undefined);
+      }
+      return;
+    }
+    void libraryApi
+      .dragTake()
+      .then((itemId) => {
+        if (itemId == null) return;
+        void bridgeApi
+          .insertItemAt(itemId, currentPageId, flowBlocks.length)
+          .then(() => refreshBlocks(currentPageId))
+          .catch(() => undefined);
+      })
       .catch(() => undefined);
   };
 
   const dropZone = (index: number) => (
     <div
+      data-clip-drop-zone="1"
       className="h-1.5 rounded transition hover:bg-[var(--accent-soft)]"
       onDragOver={(e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
       }}
-      onDrop={(e) => handleDrop(e, index)}
+      onDrop={(e) => {
+        e.stopPropagation();
+        handleDrop(e, index);
+      }}
       title="拖到这里插入"
     />
   );
@@ -197,8 +247,23 @@ export default function ComposerCanvas({
 
   return (
     <main
-      className={`flex-1 overflow-y-auto bg-[var(--bg)] ${compact ? "px-3 py-3" : "px-6 py-6"}`}
+      className={`flex-1 overflow-y-auto bg-[var(--bg)] ${
+        dragOver ? "ring-2 ring-inset ring-[var(--accent)]" : ""
+      } ${compact ? "px-3 py-3" : "px-6 py-6"}`}
       onPaste={handleCanvasPaste}
+      onDragOver={(e) => {
+        // 跨窗口拖拽时 dataTransfer.types 可能为空，必须无条件 preventDefault 才能接收 drop
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        const types = Array.from(e.dataTransfer.types);
+        setDragOver(
+          types.includes("application/x-clip199-item") || types.includes("Files"),
+        );
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(false);
+      }}
+      onDrop={handleCanvasDrop}
       tabIndex={-1}
     >
       <div
