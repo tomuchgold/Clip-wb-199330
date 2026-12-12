@@ -1,5 +1,16 @@
 export type BlockType = "text" | "image" | "divider";
 
+export type NoteSearchHit = {
+  pageId: number;
+  pageTitle: string;
+  blockId: number;
+  /** title=页面标题 / block=正文块 */
+  kind: string;
+  snippet: string;
+  matchStart: number;
+  matchLen: number;
+};
+
 export type Page = {
   id: number;
   title: string;
