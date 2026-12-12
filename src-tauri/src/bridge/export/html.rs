@@ -162,7 +162,11 @@ fn free_layer_style(block: &Block) -> String {
         String::new()
     };
     // 衬于文字下方时（z+10 < 0）半透明，与编辑器里看到的一致。
-    let opacity = if block.pos_z + 10 < 0 { "opacity:.82;" } else { "" };
+    let opacity = if block.pos_z + 10 < 0 {
+        "opacity:.82;"
+    } else {
+        ""
+    };
     format!(
         "position:absolute;left:{:.0}px;top:{:.0}px;{}z-index:{};{}",
         block.pos_x,
@@ -221,7 +225,12 @@ pub async fn render(
 
     let mut images = Vec::with_capacity(blocks.len());
     for block in blocks {
-        if block.image_path.as_deref().map(|p| !p.is_empty()).unwrap_or(false) {
+        if block
+            .image_path
+            .as_deref()
+            .map(|p| !p.is_empty())
+            .unwrap_or(false)
+        {
             images.push(
                 media_data_uri(
                     &ctx.app_data_dir,
@@ -375,7 +384,11 @@ fn parse_style_spec(spec: &str) -> Option<String> {
             }
             "font" => {
                 recognized += 1;
-                let safe: String = value.chars().take(60).filter(|c| !"{}<>;".contains(*c)).collect();
+                let safe: String = value
+                    .chars()
+                    .take(60)
+                    .filter(|c| !"{}<>;".contains(*c))
+                    .collect();
                 if !safe.is_empty() {
                     css.push(format!("font-family:'{}'", safe));
                 }
@@ -408,9 +421,13 @@ fn parse_style_spec(spec: &str) -> Option<String> {
                 recognized += 1;
                 if let Ok(n) = value.parse::<f64>() {
                     match key {
-                        "ls" if (-2.0..=20.0).contains(&n) => css.push(format!("letter-spacing:{}px", n)),
+                        "ls" if (-2.0..=20.0).contains(&n) => {
+                            css.push(format!("letter-spacing:{}px", n))
+                        }
                         "lh" if (1.0..=3.0).contains(&n) => css.push(format!("line-height:{}", n)),
-                        "radius" if (0.0..=40.0).contains(&n) => css.push(format!("border-radius:{}px", n)),
+                        "radius" if (0.0..=40.0).contains(&n) => {
+                            css.push(format!("border-radius:{}px", n))
+                        }
                         "pad" if (0.0..=40.0).contains(&n) => css.push(format!("padding:{}px", n)),
                         _ => {}
                     }
@@ -665,10 +682,15 @@ pub(crate) fn render_markdown(text: &str) -> String {
                 block_style.push(format!("background-color:{}", url));
             } else if is_css_gradient(url) {
                 block_style.push(format!("background-image:{}", url));
-            } else if url.starts_with("data:image/") || url.starts_with("http://") || url.starts_with("https://") {
+            } else if url.starts_with("data:image/")
+                || url.starts_with("http://")
+                || url.starts_with("https://")
+            {
+                // 外层 style="..." 用双引号，CSS url 必须用单引号，否则属性会被提前截断。
+                let safe = url.replace('"', "").replace('\'', "");
                 block_style.push(format!(
-                    "background-image:url(\"{}\");background-size:cover;background-position:center;background-repeat:no-repeat",
-                    url.replace('"', "")
+                    "background-image:url('{}');background-size:cover;background-position:center;background-repeat:no-repeat",
+                    safe
                 ));
             }
             i += 1;
@@ -895,7 +917,10 @@ mod export_tests {
         let src = src_dir.join("视频.mp4");
         tokio::fs::write(&src, b"fake mp4 bytes").await.unwrap();
 
-        let href = media_external(&src, "mp4", &out_dir).await.unwrap().unwrap();
+        let href = media_external(&src, "mp4", &out_dir)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(href.starts_with("assets-media/media-"), "{href}");
         assert!(href.ends_with(".mp4"), "{href}");
         let dest = out_dir.join(&href);
@@ -903,7 +928,10 @@ mod export_tests {
         assert_eq!(tokio::fs::read(&dest).await.unwrap(), b"fake mp4 bytes");
 
         // 同路径重复调用不报错（幂等）
-        let href2 = media_external(&src, "mp4", &out_dir).await.unwrap().unwrap();
+        let href2 = media_external(&src, "mp4", &out_dir)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(href, href2);
 
         let _ = tokio::fs::remove_dir_all(&base).await;
@@ -958,6 +986,9 @@ mod export_tests {
         assert!(h.contains("md-block"), "{h}");
         assert!(h.contains("text-align:center"), "{h}");
         assert!(h.contains("background-image:url"), "{h}");
+        // 回归：CSS url 内不能出现双引号，否则 style="..." 属性被截断，背景图永远不显示
+        assert!(!h.contains("url(\""), "{h}");
+        assert!(h.contains("url('data:image/png;base64,AAAA')"), "{h}");
         assert!(h.contains("data:image/png;base64,AAAA"), "{h}");
         // 指令行本身不应作为正文渲染出来
         assert!(!h.contains("<p>@align"), "{h}");
@@ -971,7 +1002,10 @@ mod export_tests {
         assert!(solid.contains("background-color:#dbeafe"), "{solid}");
         assert!(!solid.contains("<p>@bg"), "{solid}");
         let grad = render_markdown("@bg linear-gradient(135deg,#fef3c7,#fde68a)\n渐变文字");
-        assert!(grad.contains("background-image:linear-gradient(135deg,#fef3c7,#fde68a)"), "{grad}");
+        assert!(
+            grad.contains("background-image:linear-gradient(135deg,#fef3c7,#fde68a)"),
+            "{grad}"
+        );
         assert!(!grad.contains("<p>@bg"), "{grad}");
         assert!(is_hex_color("#fff") && is_hex_color("#aabbccdd"));
         assert!(!is_hex_color("red"));
@@ -984,19 +1018,44 @@ mod export_tests {
     fn float_player_injected_for_av_blocks() {
         use crate::compose::types::BlockType;
         let base = Block {
-            id: 1, page_id: 1, kind: BlockType::Image, content_text: None,
-            image_path: Some("assets/media/a.mp3".into()), sort_key: 1000.0,
-            free_layer: 0, pos_x: 0.0, pos_y: 0.0, pos_w: 0.0, pos_z: 0,
-            created_at: 0, updated_at: 0,
+            id: 1,
+            page_id: 1,
+            kind: BlockType::Image,
+            content_text: None,
+            image_path: Some("assets/media/a.mp3".into()),
+            sort_key: 1000.0,
+            free_layer: 0,
+            pos_x: 0.0,
+            pos_y: 0.0,
+            pos_w: 0.0,
+            pos_z: 0,
+            created_at: 0,
+            updated_at: 0,
         };
         let ctx = ExportContext {
             app_data_dir: std::path::PathBuf::from("/nonexistent"),
         };
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         // 音频文件不存在 → media_data_uri 返回 Err？实际 metadata 失败会返回 Err；此处仅验证脚本注入逻辑，用空 path 跳过
         let mut no_av = base.clone();
         no_av.image_path = None;
-        let html_no = rt.block_on(render(&Page { id: 1, title: "t".into(), sort_order: 0, created_at: 0, updated_at: 0 }, &[no_av], &ctx, None)).unwrap();
+        let html_no = rt
+            .block_on(render(
+                &Page {
+                    id: 1,
+                    title: "t".into(),
+                    sort_order: 0,
+                    created_at: 0,
+                    updated_at: 0,
+                },
+                &[no_av],
+                &ctx,
+                None,
+            ))
+            .unwrap();
         assert!(!html_no.contains("clip-dock"), "无音视频不应注入浮窗脚本");
 
         // 直接验证 has_av 判定分支：用真实存在的假音频文件
@@ -1004,10 +1063,25 @@ mod export_tests {
         let _ = std::fs::create_dir_all(&dir);
         let mp3 = dir.join("a.mp3");
         std::fs::write(&mp3, b"fake").unwrap();
-        let ctx2 = ExportContext { app_data_dir: dir.clone() };
+        let ctx2 = ExportContext {
+            app_data_dir: dir.clone(),
+        };
         let mut with_av = base.clone();
         with_av.image_path = Some("a.mp3".into());
-        let html = rt.block_on(render(&Page { id: 1, title: "t".into(), sort_order: 0, created_at: 0, updated_at: 0 }, &[with_av], &ctx2, None)).unwrap();
+        let html = rt
+            .block_on(render(
+                &Page {
+                    id: 1,
+                    title: "t".into(),
+                    sort_order: 0,
+                    created_at: 0,
+                    updated_at: 0,
+                },
+                &[with_av],
+                &ctx2,
+                None,
+            ))
+            .unwrap();
         assert!(html.contains("clip-dock"), "有音频应注入浮窗脚本");
         assert!(html.contains("audio"), "{html}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1025,7 +1099,10 @@ mod export_tests {
     fn tsv_table_block() {
         let h = render_markdown("\t列A\t列B\n行1\t内容1\t**粗2**");
         assert!(h.contains("tsv-table"), "{h}");
-        assert!(h.contains("<th>列A</th>") && h.contains("<th>列B</th>"), "{h}");
+        assert!(
+            h.contains("<th>列A</th>") && h.contains("<th>列B</th>"),
+            "{h}"
+        );
         assert!(h.contains("<td>内容1</td>"), "{h}");
         assert!(h.contains("<strong>粗2</strong>"), "{h}");
     }
@@ -1041,10 +1118,18 @@ mod export_tests {
             .await
             .expect("压缩失败")
             .expect("应返回内嵌 data URI");
-        assert!(uri.starts_with("data:image/jpeg;base64,"), "应转 JPEG: {}", &uri[..40]);
+        assert!(
+            uri.starts_with("data:image/jpeg;base64,"),
+            "应转 JPEG: {}",
+            &uri[..40]
+        );
         let b64 = uri.split_once(',').unwrap().1;
         let bytes = STANDARD.decode(b64).expect("base64 非法");
-        assert!(bytes.len() as u64 <= MAX_INLINE_BYTES, "仍超标: {} bytes", bytes.len());
+        assert!(
+            bytes.len() as u64 <= MAX_INLINE_BYTES,
+            "仍超标: {} bytes",
+            bytes.len()
+        );
         println!("压缩后 {} KB", bytes.len() / 1024);
     }
 }
