@@ -449,7 +449,8 @@ impl BridgeService {
     ) -> AppResult<(String, Vec<String>)> {
         tokio::fs::create_dir_all(output_dir).await?;
         let pages = self.compose.list_pages().await?;
-        let mut entries: Vec<(String, String)> = Vec::new(); // (文件名, 标题)
+        // (文件名, 标题, 搜索用纯文本)
+        let mut entries: Vec<(String, String, String)> = Vec::new();
 
         for page in &pages {
             let file_name = format!(
@@ -459,43 +460,47 @@ impl BridgeService {
             );
             let out = output_dir.join(&file_name);
             let blocks = self.list_blocks(page.id).await?;
+            // 汇总正文纯文本，供 index 内嵌搜索（file:// 下无法 fetch 本地文件）
+            let mut text_parts = Vec::new();
+            for block in &blocks {
+                if matches!(block.kind, BlockType::Text) {
+                    if let Some(t) = block.content_text.as_deref() {
+                        let plain = plain_text_of(t);
+                        if !plain.is_empty() {
+                            text_parts.push(plain);
+                        }
+                    }
+                }
+            }
+            let search_text = text_parts.join("\n");
             HtmlExporter
                 .export(page, &blocks, &out, &self.ctx())
                 .await?;
-            entries.push((file_name, page.title.clone()));
+            entries.push((file_name, page.title.clone(), search_text));
         }
 
-        // 生成索引页
-        let mut html = String::from(
-            "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">\
-             <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-             <title>clip19933027884 · 全部导出索引</title>\
-             <style>body{max-width:820px;margin:40px auto;padding:0 20px;font-family:-apple-system,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;color:#1f2937;line-height:1.6}\
-             h1{font-size:24px;border-bottom:2px solid #2563eb;padding-bottom:10px}\
-             ul{list-style:none;padding:0}li{margin:10px 0;padding:12px 16px;border:1px solid #e5e7eb;border-radius:8px;display:flex;align-items:center;gap:12px}\
-             li:hover{border-color:#2563eb;background:#f8fafc}a{color:#2563eb;text-decoration:none;font-weight:600;font-size:16px}\
-             .n{color:#9ca3af;font-size:13px;font-variant-numeric:tabular-nums}.meta{color:#6b7280;font-size:12px;margin-top:4px}</style></head><body>",
-        );
-        html.push_str(&format!(
-            "<h1>clip19933027884 · 全部导出</h1><p class=\"meta\">共 {} 个页面 · 导出时间 {}</p><ul>",
-            entries.len(),
-            stamp
-        ));
-        for (idx, (file_name, title)) in entries.iter().enumerate() {
-            html.push_str(&format!(
-                "<li><span class=\"n\">{:02}</span><div><a href=\"{}\">{}</a><div class=\"meta\">{}</div></div></li>",
-                idx + 1,
-                html_attr(file_name),
-                html_text(title),
-                html_text(file_name)
-            ));
-        }
-        html.push_str("</ul></body></html>");
+        // 构造内嵌搜索索引 JSON：[{file,title,text,words}]
+        let index_rows: Vec<serde_json::Value> = entries
+            .iter()
+            .map(|(file, title, text)| {
+                serde_json::json!({
+                    "file": file,
+                    "title": title,
+                    "text": text,
+                    "words": text.chars().count(),
+                })
+            })
+            .collect();
+        let data_json = serde_json::to_string(&index_rows).unwrap_or_else(|_| "[]".into());
+        // 防止内容里的 </script> 提前闭合脚本标签
+        let data_json = data_json.replace("</", "<\\/");
 
         let index_path = output_dir.join("index.html");
+        let template = include_str!("export/templates/index_template.html");
+        let html = template.replace("/*__DATA__*/", &data_json);
         tokio::fs::write(&index_path, html.as_bytes()).await?;
 
-        let mut names: Vec<String> = entries.into_iter().map(|(f, _)| f).collect();
+        let mut names: Vec<String> = entries.into_iter().map(|(f, _, _)| f).collect();
         names.push("index.html".to_string());
         Ok((index_path.to_string_lossy().to_string(), names))
     }
@@ -980,6 +985,46 @@ fn safe_file_name(title: &str) -> String {
     }
 }
 
+/// 把 Markdown 文本转成用于搜索索引/摘要的纯文本：去掉块首指令、标题标记、
+/// 列表符号、行内样式标记与代码块围栏，保留可读文字。
+fn plain_text_of(text: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_code = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code || t.starts_with("@bg ") || t.starts_with("@align ") {
+            continue;
+        }
+        let mut s = t
+            .trim_start_matches("### ")
+            .trim_start_matches("## ")
+            .trim_start_matches("# ")
+            .trim_start_matches("> ")
+            .trim_start_matches("- ")
+            .to_string();
+        // 行内样式段 {spec}body{/} → body
+        while let Some(open) = s.find('{') {
+            let after = &s[open + 1..];
+            let close_spec = match after.find('}') { Some(p) => p, None => break };
+            let after_body = &after[close_spec + 1..];
+            let close_mark = match after_body.find("{/}") { Some(p) => p, None => break };
+            let body = after_body[..close_mark].to_string();
+            s = format!("{}{}{}", &s[..open], body, &after_body[close_mark + 3..]);
+        }
+        for mark in ["**", "__", "~~", "==", "`"] {
+            s = s.replace(mark, "");
+        }
+        if !s.trim().is_empty() {
+            out.push(s.trim().to_string());
+        }
+    }
+    out.join("\n")
+}
+
 /// HTML 文本节点转义
 fn html_text(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -1062,5 +1107,28 @@ mod import_tests {
         let (text, media) = html_to_markdown(doc);
         assert!(text.contains("带背景"));
         assert!(media.is_none(), "背景图不应被误当成正文图片抽出");
+    }
+
+    #[test]
+    fn plain_text_strips_markdown_and_directives() {
+        let src = "@bg asset:xxx.png\n@align center\n# 大标题\n**粗体** 与 `代码` {color:#f00}红字{/}\n- 列表项\n```\n代码块内容\n```\n> 引用一句";
+        let plain = plain_text_of(src);
+        assert!(plain.contains("大标题"), "{plain}");
+        assert!(plain.contains("粗体") && plain.contains("代码") && plain.contains("红字"), "{plain}");
+        assert!(plain.contains("列表项") && plain.contains("引用一句"), "{plain}");
+        // 指令行、代码块内容不该进摘要
+        assert!(!plain.contains("@bg") && !plain.contains("@align"), "{plain}");
+        assert!(!plain.contains("代码块内容"), "{plain}");
+    }
+
+    #[test]
+    fn index_template_has_search_assets() {
+        let tpl = include_str!("export/templates/index_template.html");
+        // 搜索功能所需的元素与数据占位
+        assert!(tpl.contains("id=\"q\""), "缺少搜索框");
+        assert!(tpl.contains("id=\"note-data\""), "缺少内嵌数据脚本");
+        assert!(tpl.contains("/*__DATA__*/"), "缺少数据占位符");
+        assert!(tpl.contains("renderGrid") && tpl.contains("<mark>"), "缺少搜索高亮渲染");
+        assert!(tpl.contains("sidebar") && tpl.contains("grid"), "缺少笔记软件式布局");
     }
 }
