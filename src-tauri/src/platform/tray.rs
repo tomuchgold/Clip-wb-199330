@@ -69,13 +69,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
     let quit = MenuItem::with_id(app, "quit", "退出 clip19933027884", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[
-            &open_main,
-            &hide_main,
-            &separator,
-            &toggle_capture,
-            &quit,
-        ],
+        &[&open_main, &hide_main, &separator, &toggle_capture, &quit],
     )?;
 
     // 初始图标用运行中样式；后续由捕获状态变化驱动切换。
