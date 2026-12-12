@@ -43,6 +43,28 @@ pub fn absolute_asset(app_data_dir: &Path, relative: Option<&str>) -> Option<Str
         .map(|p| app_data_dir.join(p).to_string_lossy().to_string())
 }
 
+/// 把旧版本写入的 `@bg asset:assets/backgrounds/...` 相对路径升级成绝对路径。
+///
+/// v0.6.19 及之前，选背景图会把相对路径写进 Markdown，前端同步渲染时无法拼出
+/// app_data_dir，convertFileSrc 会解析到进程工作目录，导致背景图一直不显示。
+/// 启动时跑一次，既修好历史页面，又不用前端引入异步路径初始化。
+pub async fn migrate_legacy_background_paths(
+    pool: &SqlitePool,
+    app_data_dir: &Path,
+) -> AppResult<u64> {
+    let base = app_data_dir.to_string_lossy().replace('\\', "/");
+    let replacement = format!("@bg asset:{}/assets/", base.trim_end_matches('/'));
+    let result = sqlx::query(
+        "UPDATE blocks SET content_text = REPLACE(content_text, ?, ?) \
+         WHERE content_text LIKE '%@bg asset:assets/%'",
+    )
+    .bind("@bg asset:assets/")
+    .bind(replacement)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 /// 统一的毫秒时间戳。
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -97,6 +119,39 @@ mod tests {
         assert_eq!(saved.pos_y, 80.0);
         assert_eq!(saved.pos_w, 360.0);
         assert_eq!(saved.pos_z, -3);
+    }
+
+    #[tokio::test]
+    async fn legacy_background_paths_are_migrated() {
+        let dir = std::env::temp_dir().join(format!("clipcraft-bg-test-{}", uuid::Uuid::new_v4()));
+        let pool = init_pool(&dir.join("test.sqlite")).await.unwrap();
+        let pages = SqlitePageRepository::new(pool.clone());
+        let page = pages.create("背景图迁移", now_ms()).await.unwrap();
+        let blocks = SqliteBlockRepository::new(pool.clone());
+        let block = blocks
+            .insert(
+                &NewBlock {
+                    page_id: page.id,
+                    kind: BlockType::Text,
+                    content_text: Some("@bg asset:assets/backgrounds/old.png\n正文".into()),
+                    image_path: None,
+                    sort_key: 1000.0,
+                },
+                now_ms(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            migrate_legacy_background_paths(&pool, &dir).await.unwrap(),
+            1
+        );
+        let saved = blocks.get(block.id).await.unwrap().unwrap();
+        let expected = format!(
+            "@bg asset:{}/assets/backgrounds/old.png",
+            dir.to_string_lossy().replace('\\', "/")
+        );
+        assert!(saved.content_text.unwrap().contains(&expected));
     }
 
     #[tokio::test]
@@ -201,7 +256,13 @@ mod capture_multi_tests {
         {
             let pool = init_pool(&db).await.unwrap();
             let repo = SqliteLibraryRepository::new(pool.clone());
-            let items = repo.list(&LibraryQuery { limit: Some(2000), ..Default::default() }).await.unwrap();
+            let items = repo
+                .list(&LibraryQuery {
+                    limit: Some(2000),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
             assert_eq!(items.len(), 5, "连续捕获5条，重启后应全部在库");
         }
     }
