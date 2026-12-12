@@ -93,7 +93,11 @@ pub async fn ai_chat(req: AiChatRequest) -> Result<AiChatResult, String> {
         .map_err(|e| format!("读取响应失败：{e}"))?;
 
     if !status.is_success() {
-        return Err(format!("HTTP {}：{}", status.as_u16(), truncate(&text, 400)));
+        return Err(format!(
+            "HTTP {}：{}",
+            status.as_u16(),
+            truncate(&text, 400)
+        ));
     }
 
     let value: serde_json::Value = serde_json::from_str(&text)
