@@ -37,7 +37,9 @@ pub fn platform_open_url(url: String) -> AppResult<()> {
     }
     // 用系统默认浏览器打开（不依赖额外 Tauri feature）
     #[cfg(target_os = "windows")]
-    std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn()?;
+    std::process::Command::new("cmd")
+        .args(["/C", "start", "", &url])
+        .spawn()?;
     #[cfg(target_os = "macos")]
     std::process::Command::new("open").arg(&url).spawn()?;
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
