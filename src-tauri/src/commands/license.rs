@@ -28,7 +28,10 @@ pub async fn license_status(state: State<'_, AppState>) -> AppResult<LicenseStat
 }
 
 #[tauri::command]
-pub async fn license_activate(code: String, state: State<'_, AppState>) -> AppResult<LicenseStatus> {
+pub async fn license_activate(
+    code: String,
+    state: State<'_, AppState>,
+) -> AppResult<LicenseStatus> {
     let repo = SqliteSettingsRepository::new(state.pool.clone());
     let code = code.trim().to_string();
     // 校验：签名正确且未过期（未过期或永久）
