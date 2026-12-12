@@ -3,13 +3,26 @@ import { useToast } from "../../../app/providers";
 import Modal from "../../../shared/ui/Modal";
 import { libraryApi } from "../../library/api";
 import { platformApi } from "../../platform/api";
+import { settingsApi } from "../api";
 import {
   licenseApi,
   type LicenseStatus,
   type OnlineConfig,
 } from "../../license/api";
 
-const BUY_PAGE_URL = "https://bookmark.ambook.vip/buy.php";
+/** 购买页覆盖地址存这里；留空表示跟随授权服务器自动生成 */
+const BUY_PAGE_SETTING_KEY = "license.buyPageUrl";
+
+/** 默认按“服务器地址/buy.php”推导；兼容用户误填成 api.php 或带尾斜杠。 */
+function deriveBuyPageUrl(apiBase: string | null | undefined): string {
+  const base = (apiBase ?? "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/api\.php$/i, "")
+    .replace(/\/api$/i, "")
+    .replace(/\/+$/, "");
+  return base ? `${base}/buy.php` : "";
+}
 
 export default function PreferencesDialog({
   open,
@@ -29,6 +42,8 @@ export default function PreferencesDialog({
   // 在线授权表单
   const [cfg, setCfg] = useState<OnlineConfig | null>(null);
   const [apiBase, setApiBase] = useState("");
+  const [buyPageOverride, setBuyPageOverride] = useState("");
+  const [savedBuyPageOverride, setSavedBuyPageOverride] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [vtKey, setVtKey] = useState("");
@@ -46,6 +61,10 @@ export default function PreferencesDialog({
       setCfg(c);
       setApiBase(c.apiBase);
       setEmail(c.email ?? "");
+    }).catch((e) => showError(String(e)));
+    void settingsApi.get(BUY_PAGE_SETTING_KEY).then((v) => {
+      setBuyPageOverride(v ?? "");
+      setSavedBuyPageOverride(v ?? "");
     }).catch((e) => showError(String(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, showError]);
@@ -116,8 +135,37 @@ export default function PreferencesDialog({
     }
   };
 
+  /** 实际打开的购买页：单独配置优先，否则跟随当前服务器地址 */
+  const buyPageUrl = () => buyPageOverride.trim() || deriveBuyPageUrl(cfg?.apiBase ?? apiBase);
+
+  const saveBuyPage = async () => {
+    const value = buyPageOverride.trim();
+    if (value) {
+      try {
+        const parsed = new URL(value);
+        if (!/^https?:$/.test(parsed.protocol)) throw new Error("只支持 http/https");
+      } catch {
+        showError("购买页地址无效，请填完整 http(s) 地址");
+        return;
+      }
+    }
+    try {
+      await settingsApi.set(BUY_PAGE_SETTING_KEY, value);
+      setBuyPageOverride(value);
+      setSavedBuyPageOverride(value);
+      setMsg(value ? `购买页已设为 ${value}` : `购买页将跟随服务器：${deriveBuyPageUrl(cfg?.apiBase ?? apiBase)}`);
+    } catch (e) {
+      showError(String(e));
+    }
+  };
+
   const openBuyPage = () => {
-    void platformApi.openUrl(BUY_PAGE_URL).catch((e) => showError(String(e)));
+    const url = buyPageUrl();
+    if (!url) {
+      showError("请先保存授权服务器地址，或单独填写购买页地址");
+      return;
+    }
+    void platformApi.openUrl(url).catch((e) => showError(String(e)));
   };
 
   const activateOnline = async () => {
@@ -212,10 +260,14 @@ export default function PreferencesDialog({
           </p>
           <button
             onClick={openBuyPage}
-            className="mb-2 w-full rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20"
+            title={buyPageUrl()}
+            className="mb-1 w-full rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20"
           >
             🌐 打开购买页 / 留言发付款截图
           </button>
+          <p className="mb-2 truncate text-[10px] text-[var(--dim)]" title={buyPageUrl()}>
+            购买页：{buyPageUrl() || "（未设置）"}
+          </p>
 
           {/* 服务器地址 + 设备号 */}
           <div className="mb-2 flex gap-2">
@@ -246,6 +298,27 @@ export default function PreferencesDialog({
               本机设备号：{cfg.deviceId}
             </p>
           )}
+
+          {/* 购买页覆盖地址：留空则自动跟随服务器地址 */}
+          <div className="mb-2 flex gap-2">
+            <input
+              value={buyPageOverride}
+              onChange={(e) => setBuyPageOverride(e.target.value)}
+              placeholder={`购买页地址（留空自动用 ${deriveBuyPageUrl(cfg?.apiBase ?? apiBase) || "服务器地址/buy.php"}）`}
+              className="min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--input)] px-2 py-1.5 font-mono text-xs text-[var(--text)] outline-none focus:border-[var(--accent)]"
+            />
+            <button
+              onClick={() => void saveBuyPage()}
+              disabled={buyPageOverride.trim() === savedBuyPageOverride}
+              className="shrink-0 rounded-md border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--muted)] disabled:opacity-40"
+              title="保存购买页地址；清空后恢复自动跟随服务器"
+            >
+              保存购买页
+            </button>
+          </div>
+          <p className="mb-2 text-[10px] leading-relaxed text-[var(--dim)]">
+            留空时自动把上面的服务器地址拼成 /buy.php；自部署新站要单独用别的购买页时填这里。
+          </p>
 
           {online?.loggedIn ? (
             <div className="flex flex-col gap-2">
