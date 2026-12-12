@@ -21,10 +21,12 @@ pub trait SettingsRepository: Send + Sync {
 
 impl SettingsRepository for SqliteSettingsRepository {
     async fn get(&self, key: &str) -> AppResult<Option<String>> {
-        Ok(sqlx::query_scalar::<_, String>("SELECT value FROM settings WHERE key = ?")
-            .bind(key)
-            .fetch_optional(&self.pool)
-            .await?)
+        Ok(
+            sqlx::query_scalar::<_, String>("SELECT value FROM settings WHERE key = ?")
+                .bind(key)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
     }
 
     async fn set(&self, key: &str, value: &str) -> AppResult<()> {
