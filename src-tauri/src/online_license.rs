@@ -80,20 +80,29 @@ pub async fn get_api_base(repo: &SqliteSettingsRepository) -> AppResult<String> 
 pub async fn set_api_base(repo: &SqliteSettingsRepository, base: &str) -> AppResult<()> {
     let b = base.trim().trim_end_matches('/');
     if !(b.starts_with("https://") || b.starts_with("http://")) {
-        return Err(AppError::Invalid("API 地址必须以 http:// 或 https:// 开头".into()));
+        return Err(AppError::Invalid(
+            "API 地址必须以 http:// 或 https:// 开头".into(),
+        ));
     }
     repo.set(KEY_API_BASE, b).await
 }
 
 /// 稳定的设备号：应用数据目录 + 固定盐 → UUID v4 格式的十六进制串。
-pub async fn get_device_id(repo: &SqliteSettingsRepository, data_dir: &std::path::Path) -> AppResult<String> {
+pub async fn get_device_id(
+    repo: &SqliteSettingsRepository,
+    data_dir: &std::path::Path,
+) -> AppResult<String> {
     if let Some(id) = repo.get(KEY_DEVICE).await?.filter(|s| !s.trim().is_empty()) {
         return Ok(id);
     }
     use sha2::{Digest, Sha256};
     let seed = format!("clip19933027884-device-v1|{}", data_dir.to_string_lossy());
     let digest = Sha256::digest(seed.as_bytes());
-    let hex: String = digest.iter().take(16).map(|b| format!("{:02x}", b)).collect();
+    let hex: String = digest
+        .iter()
+        .take(16)
+        .map(|b| format!("{:02x}", b))
+        .collect();
     let id = format!(
         "{}-{}-{}-{}-{}",
         &hex[0..8],
@@ -120,7 +129,9 @@ async fn parse_response(resp: reqwest::Response) -> AppResult<ApiResponse> {
     })?;
     if !status.is_success() {
         return Err(AppError::Invalid(
-            parsed.error.unwrap_or_else(|| format!("服务器返回 HTTP {status}")),
+            parsed
+                .error
+                .unwrap_or_else(|| format!("服务器返回 HTTP {status}")),
         ));
     }
     if !parsed.ok {
@@ -137,11 +148,7 @@ pub async fn test_connection(base: &str) -> AppResult<String> {
         .get(endpoint(base, "me"))
         .send()
         .await
-        .map_err(|e| {
-            AppError::Invalid(format!(
-                "无法连接授权服务器（检查地址/证书/网络）: {e}"
-            ))
-        })?;
+        .map_err(|e| AppError::Invalid(format!("无法连接授权服务器（检查地址/证书/网络）: {e}")))?;
     let status = resp.status();
     let text: String = resp.text().await.unwrap_or_default();
     // 只要返回是合法 JSON（含 ok 字段）就认为 API 在线
@@ -260,10 +267,7 @@ pub async fn activate(
 }
 
 /// 用缓存 token 复核在线状态（启动时调用）。网络失败返回在线未激活，不影响本地状态。
-pub async fn refresh(
-    base: &str,
-    repo: &SqliteSettingsRepository,
-) -> AppResult<OnlineStatus> {
+pub async fn refresh(base: &str, repo: &SqliteSettingsRepository) -> AppResult<OnlineStatus> {
     let token = match repo.get(KEY_TOKEN).await? {
         Some(t) if !t.trim().is_empty() => t,
         _ => {
@@ -320,7 +324,11 @@ fn status_from_access(access: Option<&AccessState>, email: &str) -> OnlineStatus
             ..Default::default()
         },
         Some(a) => {
-            let mode = if a.mode.is_empty() { "none".into() } else { a.mode.clone() };
+            let mode = if a.mode.is_empty() {
+                "none".into()
+            } else {
+                a.mode.clone()
+            };
             let message = if a.access {
                 match mode.as_str() {
                     "licensed" => "在线授权有效".into(),
@@ -328,7 +336,11 @@ fn status_from_access(access: Option<&AccessState>, email: &str) -> OnlineStatus
                     _ => "在线访问有效".into(),
                 }
             } else {
-                if a.reason.is_empty() { "未获得在线授权".into() } else { a.reason.clone() }
+                if a.reason.is_empty() {
+                    "未获得在线授权".into()
+                } else {
+                    a.reason.clone()
+                }
             };
             OnlineStatus {
                 online_active: a.access,
@@ -355,7 +367,11 @@ mod tests {
 
     #[test]
     fn status_from_access_licensed() {
-        let a = AccessState { access: true, mode: "licensed".into(), reason: String::new() };
+        let a = AccessState {
+            access: true,
+            mode: "licensed".into(),
+            reason: String::new(),
+        };
         let s = status_from_access(Some(&a), "a@b.com");
         assert!(s.online_active);
         assert_eq!(s.online_mode, "licensed");
@@ -364,7 +380,11 @@ mod tests {
 
     #[test]
     fn status_from_access_pending() {
-        let a = AccessState { access: false, mode: "pending".into(), reason: "尚未激活".into() };
+        let a = AccessState {
+            access: false,
+            mode: "pending".into(),
+            reason: "尚未激活".into(),
+        };
         let s = status_from_access(Some(&a), "");
         assert!(!s.online_active);
         assert_eq!(s.online_mode, "pending");
@@ -376,8 +396,19 @@ mod tests {
         use sha2::{Digest, Sha256};
         let seed = format!("clip19933027884-device-v1|{}", "/tmp/clip-test");
         let digest = Sha256::digest(seed.as_bytes());
-        let hex: String = digest.iter().take(16).map(|b| format!("{:02x}", b)).collect();
-        let id = format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32]);
+        let hex: String = digest
+            .iter()
+            .take(16)
+            .map(|b| format!("{:02x}", b))
+            .collect();
+        let id = format!(
+            "{}-{}-{}-{}-{}",
+            &hex[0..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..32]
+        );
         assert_eq!(id.len(), 36);
         assert_eq!(id.matches('-').count(), 4);
     }
