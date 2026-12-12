@@ -1,5 +1,5 @@
 use super::block_rules;
-use super::types::{Block, BlockType, NewBlock, Page};
+use super::types::{Block, BlockType, NewBlock, NoteSearchHit, Page};
 use crate::db::block_repo::{BlockRepository, SqliteBlockRepository};
 use crate::db::block_source_repo::{
     BlockSourceRepository, NewBlockSource, SqliteBlockSourceRepository,
@@ -328,5 +328,120 @@ impl ComposeService {
         self.blocks.update_sort_keys(&[(block_id, key)]).await?;
         self.pages.touch(page_id, now_ms()).await?;
         self.blocks.list_by_page(page_id).await
+    }
+
+    /// 全局搜索所有笔记（页面标题 + 所有文本块正文），大小写不敏感。
+    /// 命中处生成一段上下文片段并给出命中偏移，供前端高亮与跳转。
+    pub async fn search_notes(&self, query: &str, limit: usize) -> AppResult<Vec<NoteSearchHit>> {
+        let q = query.trim();
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let q_lower = q.to_lowercase();
+        let mut hits: Vec<NoteSearchHit> = Vec::new();
+
+        for page in self.pages.list().await? {
+            // 标题命中
+            if let Some((snippet, start)) = make_snippet(&page.title, &q_lower) {
+                hits.push(NoteSearchHit {
+                    page_id: page.id,
+                    page_title: page.title.clone(),
+                    block_id: 0,
+                    kind: "title".into(),
+                    snippet,
+                    match_start: start,
+                    match_len: q.chars().count(),
+                });
+            }
+            // 正文块命中
+            for block in self.blocks.list_by_page(page.id).await? {
+                let text = match block.content_text.as_deref() {
+                    Some(t) if !t.trim().is_empty() => t,
+                    _ => continue,
+                };
+                // 去掉块首指令行（@bg / @align），避免纯样式行干扰搜索展示
+                let clean: String = text
+                    .lines()
+                    .filter(|l| {
+                        let t = l.trim();
+                        !(t.starts_with("@bg ") || t.starts_with("@align "))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if let Some((snippet, start)) = make_snippet(&clean, &q_lower) {
+                    hits.push(NoteSearchHit {
+                        page_id: page.id,
+                        page_title: page.title.clone(),
+                        block_id: block.id,
+                        kind: "block".into(),
+                        snippet,
+                        match_start: start,
+                        match_len: q.chars().count(),
+                    });
+                }
+                if hits.len() >= limit {
+                    break;
+                }
+            }
+            if hits.len() >= limit {
+                break;
+            }
+        }
+        Ok(hits)
+    }
+}
+
+/// 在文本里查找查询词（大小写不敏感），返回 (带上下文的片段, 命中在片段中的字符偏移)。
+/// 片段按字符（非字节）截取，兼容中文；命中词前最多留 24 字、后最多留 46 字。
+fn make_snippet(text: &str, q_lower: &str) -> Option<(String, usize)> {
+    let lower = text.to_lowercase();
+    let q = q_lower.to_lowercase();
+    let pos = lower.find(&q)?;
+    let q_lower = q.as_str();
+    // 字节位置换算成字符位置
+    let char_pos = text[..pos].chars().count();
+    let chars: Vec<char> = text.chars().collect();
+    let before = 24usize;
+    let after = 46usize;
+    let start = char_pos.saturating_sub(before);
+    let end = (char_pos + q_lower.chars().count() + after).min(chars.len());
+    let mut snippet: String = chars[start..end].iter().collect();
+    if start > 0 {
+        snippet.insert_str(0, "…");
+    }
+    if end < chars.len() {
+        snippet.push('…');
+    }
+    let prefix = if start > 0 { 1 } else { 0 };
+    Some((snippet, char_pos - start + prefix))
+}
+
+#[cfg(test)]
+mod note_search_tests {
+    use super::*;
+
+    #[test]
+    fn snippet_highlights_and_trims_context() {
+        let text = "前面这段正文特别长用于撑开上下文窗口好让截断生效abcdefghij这里才是 catchnovel 关键词后面跟着一大堆无关内容也要被适当截掉以免片段太长影响阅读体验。";
+        let (snip, at) = make_snippet(text, "catchnovel").unwrap();
+        assert!(snip.contains("catchnovel"), "{snip}");
+        assert!(snip.contains("…"), "应有省略号: {snip}");
+        // 命中位置指向的词正确
+        let chars: Vec<char> = snip.chars().collect();
+        let got: String = chars[at..at + "catchnovel".len()].iter().collect();
+        assert_eq!(got, "catchnovel");
+    }
+
+    #[test]
+    fn snippet_is_case_insensitive() {
+        let (s1, _) = make_snippet("Hello WORLD example", "world").unwrap();
+        let (s2, _) = make_snippet("你好 世界 WORLD", "WORLD").unwrap();
+        assert!(s1.contains("WORLD"));
+        assert!(s2.contains("WORLD"));
+    }
+
+    #[test]
+    fn snippet_none_when_absent() {
+        assert!(make_snippet("没有任何匹配", "xyz").is_none());
     }
 }
