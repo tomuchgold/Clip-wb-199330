@@ -49,12 +49,12 @@ impl BlockRepository for SqliteBlockRepository {
     }
 
     async fn get(&self, id: i64) -> AppResult<Option<Block>> {
-        Ok(sqlx::query_as::<_, Block>(&format!(
-            "SELECT {COLUMNS} FROM blocks WHERE id = ?"
-        ))
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?)
+        Ok(
+            sqlx::query_as::<_, Block>(&format!("SELECT {COLUMNS} FROM blocks WHERE id = ?"))
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
     }
 
     async fn insert(&self, new: &NewBlock, now: i64) -> AppResult<Block> {
@@ -145,10 +145,11 @@ impl BlockRepository for SqliteBlockRepository {
     }
 
     async fn next_sort_key(&self, page_id: i64) -> AppResult<f64> {
-        let max: Option<f64> = sqlx::query_scalar("SELECT MAX(sort_key) FROM blocks WHERE page_id = ?")
-            .bind(page_id)
-            .fetch_one(&self.pool)
-            .await?;
+        let max: Option<f64> =
+            sqlx::query_scalar("SELECT MAX(sort_key) FROM blocks WHERE page_id = ?")
+                .bind(page_id)
+                .fetch_one(&self.pool)
+                .await?;
         Ok(max.unwrap_or(0.0) + 1000.0)
     }
 }
