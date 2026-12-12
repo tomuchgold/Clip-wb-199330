@@ -1,5 +1,5 @@
 use crate::db::settings_repo::{SettingsRepository, SqliteSettingsRepository};
-use crate::error::{AppResult, AppError};
+use crate::error::{AppError, AppResult};
 use crate::license::{compute_status, now_ms, LicenseStatus};
 use crate::online_license as online;
 use crate::online_license::OnlineStatus;
@@ -136,7 +136,10 @@ pub struct OnlineConfig {
 }
 
 #[tauri::command]
-pub async fn online_config_set(api_base: String, state: State<'_, AppState>) -> AppResult<OnlineConfig> {
+pub async fn online_config_set(
+    api_base: String,
+    state: State<'_, AppState>,
+) -> AppResult<OnlineConfig> {
     let repo = SqliteSettingsRepository::new(state.pool.clone());
     online::set_api_base(&repo, &api_base).await?;
     Ok(OnlineConfig {
