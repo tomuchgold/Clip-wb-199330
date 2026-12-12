@@ -1,9 +1,11 @@
 use super::block_rules;
 use super::types::{Block, BlockType, NewBlock, Page};
 use crate::db::block_repo::{BlockRepository, SqliteBlockRepository};
-use crate::db::block_source_repo::{BlockSourceRepository, NewBlockSource, SqliteBlockSourceRepository};
-use crate::db::page_repo::{PageRepository, SqlitePageRepository};
+use crate::db::block_source_repo::{
+    BlockSourceRepository, NewBlockSource, SqliteBlockSourceRepository,
+};
 use crate::db::now_ms;
+use crate::db::page_repo::{PageRepository, SqlitePageRepository};
 use crate::error::{AppError, AppResult};
 
 #[derive(Clone)]
@@ -128,7 +130,11 @@ impl ComposeService {
         if !has_image {
             return Err(AppError::Invalid("该块没有可替换的图片".into()));
         }
-        if !self.blocks.update_image_path(id, image_path, now_ms()).await? {
+        if !self
+            .blocks
+            .update_image_path(id, image_path, now_ms())
+            .await?
+        {
             return Err(AppError::NotFound(format!("块 #{id}")));
         }
         self.pages.touch(block.page_id, now_ms()).await?;
@@ -293,7 +299,12 @@ impl ComposeService {
     }
 
     /// 把指定块移动到目标位置，其余块保持原排序键，仅移动块取相邻中点。
-    pub async fn reorder_block(&self, page_id: i64, block_id: i64, new_index: usize) -> AppResult<Vec<Block>> {
+    pub async fn reorder_block(
+        &self,
+        page_id: i64,
+        block_id: i64,
+        new_index: usize,
+    ) -> AppResult<Vec<Block>> {
         self.get_page(page_id).await?;
         let mut blocks = self.blocks.list_by_page(page_id).await?;
         let old_index = blocks
