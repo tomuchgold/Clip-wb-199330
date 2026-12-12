@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-capability",
-  "description": "主窗口与创作窗口的最小权限集合",
-  "windows": ["main", "compose"],
+  "description": "主窗口、创作窗口与原料监视窗口的最小权限集合",
+  "windows": ["main", "compose", "monitor"],
   "permissions": [
     "core:default",
     "core:event:default",
@@ -11,6 +11,9 @@
     "core:window:allow-set-focus",
     "core:window:allow-set-title",
     "core:window:allow-start-dragging",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-is-always-on-top",
+    "core:window:allow-close",
     "dialog:default",
     "autostart:default",
     "global-shortcut:default",

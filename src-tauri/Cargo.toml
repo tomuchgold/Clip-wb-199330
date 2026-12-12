@@ -1,6 +1,6 @@
 [package]
 name = "clipcraft"
-version = "0.6.23"
+version = "0.6.24"
 description = "Clipboard-first local composing tool"
 authors = ["ClipCraft"]
 edition = "2021"

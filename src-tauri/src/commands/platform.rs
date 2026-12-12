@@ -11,6 +11,37 @@ pub fn platform_open_main(app: AppHandle) -> AppResult<()> {
     Ok(())
 }
 
+/// 显示 / 聚焦原料监视小窗（主菜单「监视」按钮调用）。
+/// 小窗在 tauri.conf.json 里声明为初始隐藏，点击按钮时才显示。
+#[tauri::command]
+pub fn platform_open_monitor(app: AppHandle) -> AppResult<()> {
+    if let Some(window) = app.get_webview_window("monitor") {
+        window.show()?;
+        window.set_focus()?;
+    }
+    Ok(())
+}
+
+/// 隐藏原料监视小窗（小窗上的「×」调用，隐藏而非关闭，保留置顶状态）。
+#[tauri::command]
+pub fn platform_hide_monitor(app: AppHandle) -> AppResult<()> {
+    if let Some(window) = app.get_webview_window("monitor") {
+        window.hide()?;
+    }
+    Ok(())
+}
+
+/// 切换原料监视小窗的永久置顶状态，返回切换后是否置顶。
+#[tauri::command]
+pub fn platform_toggle_monitor_ontop(app: AppHandle) -> AppResult<bool> {
+    if let Some(window) = app.get_webview_window("monitor") {
+        let next = !window.is_always_on_top()?;
+        window.set_always_on_top(next)?;
+        return Ok(next);
+    }
+    Ok(true)
+}
+
 #[tauri::command]
 pub fn platform_autostart_enable(app: AppHandle, enabled: bool) -> AppResult<()> {
     autostart::set_enabled(&app, enabled)

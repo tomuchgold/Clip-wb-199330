@@ -2,6 +2,9 @@ import { cmd } from "../../shared/lib/ipc";
 
 export const platformApi = {
   openMain: () => cmd<void>("platform_open_main"),
+  openMonitor: () => cmd<void>("platform_open_monitor"),
+  hideMonitor: () => cmd<void>("platform_hide_monitor"),
+  toggleMonitorOntop: () => cmd<boolean>("platform_toggle_monitor_ontop"),
   autostartStatus: () => cmd<boolean>("platform_autostart_status"),
   setAutostart: (enabled: boolean) =>
     cmd<void>("platform_autostart_enable", { enabled }),

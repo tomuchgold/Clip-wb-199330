@@ -20,23 +20,15 @@ jobs:
         include:
           - name: macOS (Apple Silicon)
             platform: macos-latest
-            args: '--target aarch64-apple-darwin'
+            args: '--target aarch64-apple-darwin --bundles dmg'
             target: aarch64-apple-darwin
-          - name: macOS (Intel)
-            platform: macos-latest
-            args: '--target x86_64-apple-darwin'
-            target: x86_64-apple-darwin
-          - name: Linux (x64)
+          - name: Linux (AppImage)
             platform: ubuntu-22.04
-            args: ''
-            target: ''
-          - name: Linux (ARM64)
-            platform: ubuntu-22.04-arm
-            args: ''
+            args: '--bundles appimage'
             target: ''
           - name: Windows (x64)
             platform: windows-latest
-            args: ''
+            args: '--bundles msi,nsis'
             target: ''
     runs-on: ${{ matrix.platform }}
 
@@ -93,11 +85,11 @@ jobs:
           tagName: v__VERSION__
           releaseName: 'ClipCraft v__VERSION__'
           releaseBody: |
-            clip199 跨平台发布包。
+            clip199 跨平台发布包（仅提供以下 3 种构建）：
 
-            - Windows: `.msi` / `.exe` (NSIS)
-            - macOS: `.dmg` / `.app.tar.gz`（Apple Silicon 与 Intel 分别提供）
-            - Linux: `.deb` / `.AppImage` / `.rpm`（x64 与 ARM64）
+            - Windows x64：`.msi` / `.exe` (NSIS)
+            - macOS Apple Silicon（ARM）：`.dmg`
+            - Linux x64：`.AppImage`
 
             所有数据本地存储，不会上传网络。
           releaseDraft: true

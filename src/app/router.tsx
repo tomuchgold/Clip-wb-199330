@@ -498,6 +498,13 @@ function Workspace() {
               🌐 官网
             </button>
             <button
+              className="rounded px-2 py-1.5 text-xs font-medium text-[var(--accent)] transition hover:bg-[var(--hover)]"
+              onClick={() => void platformApi.openMonitor().catch((e) => showError(String(e)))}
+              title="原料监视小窗：永久置顶、可拖动，实时看到复制成功"
+            >
+              🧷 监视
+            </button>
+            <button
               className="rounded px-2 py-1.5 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
               onClick={() => setShowPreferences(true)}
               title="设置：原料是否跨会话保留"
@@ -619,24 +626,6 @@ function Workspace() {
                     复制富文本
                   </button>
                 )}
-                <button
-                  className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
-                  onClick={() => {
-                    setShowMore(false);
-                    setShowAiSettings(true);
-                  }}
-                >
-                  ✦ AI 设置
-                </button>
-                <button
-                  className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
-                  onClick={() => {
-                    setShowMore(false);
-                    setShowPreferences(true);
-                  }}
-                >
-                  ⚙ 设置
-                </button>
                 <button
                   className="block w-full px-3 py-1.5 text-left text-xs text-[var(--text)] transition hover:bg-[var(--hover)]"
                   onClick={() => {
