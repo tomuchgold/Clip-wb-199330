@@ -26,12 +26,30 @@ const EDITOR_CSS: &str = include_str!("templates/tool/editor.css");
 
 /// 6 款动画库：(相对路径, 字节)。UMD/IIFE，file:// 可直接加载。
 const ANIM_FILES: &[(&str, &[u8])] = &[
-    ("animate.min.css", include_bytes!("templates/tool/anim/animate.min.css")),
-    ("gsap.min.js", include_bytes!("templates/tool/anim/gsap.min.js")),
-    ("anime.min.js", include_bytes!("templates/tool/anim/anime.min.js")),
-    ("confetti.browser.min.js", include_bytes!("templates/tool/anim/confetti.browser.min.js")),
-    ("typed.umd.js", include_bytes!("templates/tool/anim/typed.umd.js")),
-    ("particles.min.js", include_bytes!("templates/tool/anim/particles.min.js")),
+    (
+        "animate.min.css",
+        include_bytes!("templates/tool/anim/animate.min.css"),
+    ),
+    (
+        "gsap.min.js",
+        include_bytes!("templates/tool/anim/gsap.min.js"),
+    ),
+    (
+        "anime.min.js",
+        include_bytes!("templates/tool/anim/anime.min.js"),
+    ),
+    (
+        "confetti.browser.min.js",
+        include_bytes!("templates/tool/anim/confetti.browser.min.js"),
+    ),
+    (
+        "typed.umd.js",
+        include_bytes!("templates/tool/anim/typed.umd.js"),
+    ),
+    (
+        "particles.min.js",
+        include_bytes!("templates/tool/anim/particles.min.js"),
+    ),
 ];
 
 /// Python 保存助手与跨平台启动脚本。
@@ -43,22 +61,70 @@ const PLUGINS_README: &str = include_str!("templates/tool/plugins/README.txt");
 
 /// reveal.js 资源：(相对路径, 字节)。编译进二进制，开发/生产一致。
 const REVEAL_FILES: &[(&str, &[u8])] = &[
-    ("reveal.js", include_bytes!("templates/tool/reveal/reveal.js")),
-    ("reveal.css", include_bytes!("templates/tool/reveal/reveal.css")),
-    ("plugin/notes.js", include_bytes!("templates/tool/reveal/plugin/notes.js")),
-    ("plugin/search.js", include_bytes!("templates/tool/reveal/plugin/search.js")),
-    ("plugin/zoom.js", include_bytes!("templates/tool/reveal/plugin/zoom.js")),
-    ("theme/black.css", include_bytes!("templates/tool/reveal/theme/black.css")),
-    ("theme/white.css", include_bytes!("templates/tool/reveal/theme/white.css")),
-    ("theme/solarized.css", include_bytes!("templates/tool/reveal/theme/solarized.css")),
-    ("theme/moon.css", include_bytes!("templates/tool/reveal/theme/moon.css")),
-    ("theme/serif.css", include_bytes!("templates/tool/reveal/theme/serif.css")),
-    ("theme/simple.css", include_bytes!("templates/tool/reveal/theme/simple.css")),
-    ("theme/sky.css", include_bytes!("templates/tool/reveal/theme/sky.css")),
-    ("theme/beige.css", include_bytes!("templates/tool/reveal/theme/beige.css")),
-    ("theme/night.css", include_bytes!("templates/tool/reveal/theme/night.css")),
-    ("theme/league.css", include_bytes!("templates/tool/reveal/theme/league.css")),
-    ("theme/dracula.css", include_bytes!("templates/tool/reveal/theme/dracula.css")),
+    (
+        "reveal.js",
+        include_bytes!("templates/tool/reveal/reveal.js"),
+    ),
+    (
+        "reveal.css",
+        include_bytes!("templates/tool/reveal/reveal.css"),
+    ),
+    (
+        "plugin/notes.js",
+        include_bytes!("templates/tool/reveal/plugin/notes.js"),
+    ),
+    (
+        "plugin/search.js",
+        include_bytes!("templates/tool/reveal/plugin/search.js"),
+    ),
+    (
+        "plugin/zoom.js",
+        include_bytes!("templates/tool/reveal/plugin/zoom.js"),
+    ),
+    (
+        "theme/black.css",
+        include_bytes!("templates/tool/reveal/theme/black.css"),
+    ),
+    (
+        "theme/white.css",
+        include_bytes!("templates/tool/reveal/theme/white.css"),
+    ),
+    (
+        "theme/solarized.css",
+        include_bytes!("templates/tool/reveal/theme/solarized.css"),
+    ),
+    (
+        "theme/moon.css",
+        include_bytes!("templates/tool/reveal/theme/moon.css"),
+    ),
+    (
+        "theme/serif.css",
+        include_bytes!("templates/tool/reveal/theme/serif.css"),
+    ),
+    (
+        "theme/simple.css",
+        include_bytes!("templates/tool/reveal/theme/simple.css"),
+    ),
+    (
+        "theme/sky.css",
+        include_bytes!("templates/tool/reveal/theme/sky.css"),
+    ),
+    (
+        "theme/beige.css",
+        include_bytes!("templates/tool/reveal/theme/beige.css"),
+    ),
+    (
+        "theme/night.css",
+        include_bytes!("templates/tool/reveal/theme/night.css"),
+    ),
+    (
+        "theme/league.css",
+        include_bytes!("templates/tool/reveal/theme/league.css"),
+    ),
+    (
+        "theme/dracula.css",
+        include_bytes!("templates/tool/reveal/theme/dracula.css"),
+    ),
 ];
 
 /// 一个块 → 一张幻灯片的数据结构（序列化到 slides-data.js）。
@@ -291,7 +357,7 @@ fn split_html_blocks(html: &str) -> Vec<String> {
             j += 1;
         }
         let tag = &bytes[i + 1..j]; // 纯 ASCII 字节
-        // 自闭合/空元素：img/br/hr/input 等，作为独立小块
+                                    // 自闭合/空元素：img/br/hr/input 等，作为独立小块
         if matches!(tag, b"img" | b"br" | b"hr" | b"input" | b"meta" | b"link") {
             while j < bytes.len() && bytes[j] != b'>' {
                 j += 1;
@@ -431,15 +497,17 @@ pub async fn export_tool(
         if block.kind == BlockType::Divider {
             continue;
         }
-        let is_audio = block
-            .image_path
-            .as_deref()
-            .map(is_audio)
-            .unwrap_or(false);
+        let is_audio = block.image_path.as_deref().map(is_audio).unwrap_or(false);
         let image = if is_audio {
             None
         } else if let Some(rel) = block.image_path.as_deref() {
-            copy_asset(&ctx.app_data_dir, rel, &assets_dir, &format!("img{}", i + 1)).await?
+            copy_asset(
+                &ctx.app_data_dir,
+                rel,
+                &assets_dir,
+                &format!("img{}", i + 1),
+            )
+            .await?
         } else {
             None
         };
@@ -482,7 +550,11 @@ pub async fn export_tool(
                 base_title.clone()
             };
             slides.push(Slide {
-                id: if sub_index == 0 { block.id } else { -(block.id * 1000 + sub_index as i64) },
+                id: if sub_index == 0 {
+                    block.id
+                } else {
+                    -(block.id * 1000 + sub_index as i64)
+                },
                 title,
                 html: page_html,
                 image: page_image,
@@ -583,14 +655,26 @@ mod tests {
     #[test]
     fn anim_files_embedded() {
         assert_eq!(ANIM_FILES.len(), 6, "应内嵌 6 款动画库");
-        for name in ["animate.min.css", "gsap.min.js", "anime.min.js",
-                     "confetti.browser.min.js", "typed.umd.js", "particles.min.js"] {
-            assert!(ANIM_FILES.iter().any(|(p, _)| *p == name), "缺少动画库 {name}");
+        for name in [
+            "animate.min.css",
+            "gsap.min.js",
+            "anime.min.js",
+            "confetti.browser.min.js",
+            "typed.umd.js",
+            "particles.min.js",
+        ] {
+            assert!(
+                ANIM_FILES.iter().any(|(p, _)| *p == name),
+                "缺少动画库 {name}"
+            );
         }
         for (_, bytes) in ANIM_FILES {
             assert!(!bytes.is_empty(), "动画库不应为空");
         }
-        assert!(SAVE_SERVER_PY.contains("http.server"), "保存助手应只依赖标准库");
+        assert!(
+            SAVE_SERVER_PY.contains("http.server"),
+            "保存助手应只依赖标准库"
+        );
         assert!(SAVE_SERVER_PY.contains("/save"), "保存助手应有 /save 接口");
     }
 
@@ -600,9 +684,18 @@ mod tests {
         let html = "<p>开头</p><ul><li>一</li><li>二</li></ul><table><tr><td>格</td></tr></table><pre><code>x</code></pre>";
         let blocks = split_html_blocks(html);
         assert_eq!(blocks.len(), 4, "应切成 4 个顶层块: {blocks:?}");
-        assert!(blocks[1].starts_with("<ul>") && blocks[1].ends_with("</ul>"), "列表应完整");
-        assert!(blocks[2].starts_with("<table>") && blocks[2].ends_with("</table>"), "表格应完整");
-        assert!(blocks[3].starts_with("<pre>") && blocks[3].ends_with("</pre>"), "代码块应完整");
+        assert!(
+            blocks[1].starts_with("<ul>") && blocks[1].ends_with("</ul>"),
+            "列表应完整"
+        );
+        assert!(
+            blocks[2].starts_with("<table>") && blocks[2].ends_with("</table>"),
+            "表格应完整"
+        );
+        assert!(
+            blocks[3].starts_with("<pre>") && blocks[3].ends_with("</pre>"),
+            "代码块应完整"
+        );
         assert_eq!(blocks.concat(), html, "切分后拼回应与原文一致");
     }
 
@@ -613,13 +706,21 @@ mod tests {
         for i in 0..20 {
             html.push_str(&format!("<p>{}</p>", "内".repeat(50) + &i.to_string()));
         }
-        let cfg = PaginationConfig { mode: "chars".into(), budget: 300, blocks_per_page: 4 };
+        let cfg = PaginationConfig {
+            mode: "chars".into(),
+            budget: 300,
+            blocks_per_page: 4,
+        };
         let pages = paginate_html(&html, &cfg);
         assert!(pages.len() >= 3, "应切成至少 3 页，实际 {}", pages.len());
         // 每页内容拼回 = 原文（无丢失）
         assert_eq!(pages.concat(), html, "分页后内容不能丢失");
         for p in &pages {
-            assert!(visible_len(p) <= 310, "单页不应明显超预算: {}", visible_len(p));
+            assert!(
+                visible_len(p) <= 310,
+                "单页不应明显超预算: {}",
+                visible_len(p)
+            );
         }
     }
 
@@ -631,7 +732,11 @@ mod tests {
             html.push_str("<tr><td>单元格内容</td></tr>");
         }
         html.push_str("</table>");
-        let cfg = PaginationConfig { mode: "chars".into(), budget: 100, blocks_per_page: 4 };
+        let cfg = PaginationConfig {
+            mode: "chars".into(),
+            budget: 100,
+            blocks_per_page: 4,
+        };
         let pages = paginate_html(&html, &cfg);
         assert_eq!(pages.len(), 1, "单个块应独占一页，不硬拆");
         assert!(pages[0].starts_with("<table>") && pages[0].ends_with("</table>"));
@@ -641,19 +746,35 @@ mod tests {
     fn paginate_html_blocks_and_heading_modes() {
         let html = "<p>开场</p><h2>第一节</h2><p>A</p><p>B</p><h2>第二节</h2><p>C</p><p>D</p>";
         // blocks 策略：每页 2 个块
-        let cfg_blocks = PaginationConfig { mode: "blocks".into(), budget: 600, blocks_per_page: 2 };
+        let cfg_blocks = PaginationConfig {
+            mode: "blocks".into(),
+            budget: 600,
+            blocks_per_page: 2,
+        };
         let pb = paginate_html(&html, &cfg_blocks);
         assert_eq!(pb.len(), 4, "8 个块 / 每页 2 块 = 4 页，实际 {}", pb.len());
         assert_eq!(pb.concat(), html, "blocks 策略不应丢内容");
         // heading 策略：遇到 h2 开新页 → 应切成 3 页（开场+第一节 / 第二节前的合并需看实现）
-        let cfg_head = PaginationConfig { mode: "heading".into(), budget: 600, blocks_per_page: 4 };
+        let cfg_head = PaginationConfig {
+            mode: "heading".into(),
+            budget: 600,
+            blocks_per_page: 4,
+        };
         let ph = paginate_html(&html, &cfg_head);
         assert_eq!(ph.len(), 3, "heading 策略应切成 3 页，实际 {}", ph.len());
         assert_eq!(ph.concat(), html, "heading 策略不应丢内容");
         // 每组以标题起始：开场独立成首页，其后每页从 h2 开始
         assert!(ph[0].starts_with("<p>开场"), "首页应为开场: {}", ph[0]);
-        assert!(ph[1].starts_with("<h2>第一节"), "第二页应从第一节标题开始: {}", ph[1]);
-        assert!(ph[2].starts_with("<h2>第二节"), "第三页应从第二节标题开始: {}", ph[2]);
+        assert!(
+            ph[1].starts_with("<h2>第一节"),
+            "第二页应从第一节标题开始: {}",
+            ph[1]
+        );
+        assert!(
+            ph[2].starts_with("<h2>第二节"),
+            "第三页应从第二节标题开始: {}",
+            ph[2]
+        );
     }
 
     #[test]
@@ -731,7 +852,10 @@ mod tests {
         assert!(json.contains("particlesDensity"));
         assert!(json.contains("group_id"));
         assert!(json.contains("\"pagination\""), "应导出分页配置");
-        assert!(json.contains("\"blocksPerPage\""), "分页配置字段命名应对齐工具端");
+        assert!(
+            json.contains("\"blocksPerPage\""),
+            "分页配置字段命名应对齐工具端"
+        );
     }
 
     /// 真实导出一次：验证文件夹结构完整、每块一张 slide、reveal 资源写出。
@@ -780,7 +904,9 @@ mod tests {
             },
             mk(4, "第三页内容C"),
         ];
-        let ctx = ExportContext { app_data_dir: tmp.join("data") };
+        let ctx = ExportContext {
+            app_data_dir: tmp.join("data"),
+        };
         let out = tmp.join("tool");
         export_tool(&page, &blocks, &ctx, &out).await.unwrap();
 
@@ -794,8 +920,14 @@ mod tests {
         assert!(out.join("lib/reveal/theme/black.css").exists());
         assert!(out.join("lib/reveal/plugin/notes.js").exists());
         // 6 款动画库
-        for f in ["animate.min.css", "gsap.min.js", "anime.min.js",
-                  "confetti.browser.min.js", "typed.umd.js", "particles.min.js"] {
+        for f in [
+            "animate.min.css",
+            "gsap.min.js",
+            "anime.min.js",
+            "confetti.browser.min.js",
+            "typed.umd.js",
+            "particles.min.js",
+        ] {
             assert!(out.join("lib/anim").join(f).exists(), "缺少动画库 {f}");
         }
         // Python 保存助手与启动脚本
@@ -806,7 +938,9 @@ mod tests {
         assert!(out.join("plugins/manifest.js").exists());
         assert!(out.join("plugins/README.txt").exists());
         // 数据：3 个文本块（分隔线被跳过），顺序正确
-        let data_js = tokio::fs::read_to_string(out.join("slides-data.js")).await.unwrap();
+        let data_js = tokio::fs::read_to_string(out.join("slides-data.js"))
+            .await
+            .unwrap();
         assert!(data_js.contains("第一页"), "数据里应有第一页");
         assert!(data_js.contains("第三页内容C"), "数据里应有第三页");
         let slide_count = data_js.matches("\"id\":").count();
