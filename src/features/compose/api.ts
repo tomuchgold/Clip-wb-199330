@@ -1,8 +1,10 @@
 import { cmd } from "../../shared/lib/ipc";
-import type { Block, BlockType, Page } from "./types";
+import type { Block, BlockType, NoteSearchHit, Page } from "./types";
 
 export const composeApi = {
   listPages: () => cmd<Page[]>("page_list"),
+  /** 全局搜索所有笔记（标题 + 正文），camelCase 参数 */
+  searchNotes: (query: string) => cmd<NoteSearchHit[]>("notes_search", { query }),
   usedItemIds: () => cmd<number[]>("used_item_ids"),
   createPage: (title: string) => cmd<Page>("page_create", { title }),
   renamePage: (id: number, title: string) => cmd<void>("page_rename", { id, title }),
