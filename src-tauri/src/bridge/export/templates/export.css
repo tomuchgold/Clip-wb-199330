@@ -1,6 +1,8 @@
-:root { color-scheme: light; }
+:root { color-scheme: light; scroll-behavior: smooth; }
 body { margin: 0; padding: 48px; background: #f8fafc; color: #0f172a;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; }
+/* 给锚点跳转留出顶部空间，避免标题被视口顶边贴住 */
+h2[id^="clip-sec-"], h3[id^="clip-sec-"] { scroll-margin-top: 24px; }
 .page { position: relative; max-width: 860px; margin: 0 auto; background: #fff; padding: 56px 64px;
   border-radius: 12px; box-shadow: 0 8px 32px rgba(15,23,42,.08); }
 /* 自由层图片：按块里保存的坐标 / 宽度 / z 层级绝对定位 */
