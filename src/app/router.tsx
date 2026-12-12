@@ -7,6 +7,7 @@ import type { ExportFormat } from "../features/bridge/types";
 import CaptureToggle from "../features/capture/components/CaptureToggle";
 import { composeApi } from "../features/compose/api";
 import ComposerCanvas from "../features/compose/components/ComposerCanvas";
+import NotesSearchDialog from "../features/compose/components/NotesSearchDialog";
 import { useComposeStore } from "../features/compose/store";
 import AiSettingsDialog from "../features/ai/AiSettingsDialog";
 import PreferencesDialog from "../features/settings/components/PreferencesDialog";
@@ -179,7 +180,20 @@ function Workspace() {
   const [showMore, setShowMore] = useState(false);
   const [showAiSettings, setShowAiSettings] = useState(false);
   const [showPreferences, setShowPreferences] = useState(false);
+  const [showNotesSearch, setShowNotesSearch] = useState(false);
   const dragging = useRef(false);
+
+  // Ctrl/Cmd + F：打开全局笔记搜索（拦截浏览器查找）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setShowNotesSearch(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     void loadPages();
@@ -404,6 +418,13 @@ function Workspace() {
         <AppNameEditor />
         <LicenseBadge onClick={() => setShowPreferences(true)} />
         <span className="text-xs text-[var(--dim)]">|</span>
+        <button
+          onClick={() => setShowNotesSearch(true)}
+          title="搜索所有笔记（Ctrl/Cmd + F）"
+          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--head)]"
+        >
+          🔎 搜索笔记
+        </button>
         <CaptureToggle compact />
         <div className="ml-auto flex items-center gap-1.5">
           {/* 编辑工具：合并 / 插图 / 音频 / 分隔线 / 预览 */}
@@ -775,6 +796,7 @@ function Workspace() {
       </div>
       <AiSettingsDialog open={showAiSettings} onClose={() => setShowAiSettings(false)} />
       <PreferencesDialog open={showPreferences} onClose={() => setShowPreferences(false)} />
+      <NotesSearchDialog open={showNotesSearch} onClose={() => setShowNotesSearch(false)} />
     </div>
   );
 }
