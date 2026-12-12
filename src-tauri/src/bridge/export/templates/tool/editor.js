@@ -762,6 +762,12 @@
   function enterPlayer() {
     syncFromStage();
     saveLocal();
+    // 关键：reveal.js 用 document.querySelector('.reveal') 取第一个容器。
+    // 编辑态 #stage 里也有一个 .reveal，且在 DOM 中排在播放容器之前。
+    // 必须清空 #stage，否则 reveal 初始化到隐藏的编辑容器上 → 播放页空白。
+    // 内容已由 syncFromStage 存回 slides，退出播放时 renderStage 会重建。
+    var stage = $("#stage");
+    if (stage) stage.innerHTML = "";
     document.body.classList.add("playing");
     editorMode = false;
     var cfg = currentSettings();
