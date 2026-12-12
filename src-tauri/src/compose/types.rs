@@ -91,6 +91,22 @@ pub struct NewBlock {
     pub sort_key: f64,
 }
 
+/// 全局笔记搜索命中项：标题或正文命中查询词。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteSearchHit {
+    pub page_id: i64,
+    pub page_title: String,
+    pub block_id: i64,
+    /// 命中位置类型：title=页面标题 / block=正文块
+    pub kind: String,
+    /// 命中上下文片段（已剥离 Markdown 标记，命中词周围带截取）
+    pub snippet: String,
+    /// 命中在 snippet 中的起始字节（用于前端高亮）
+    pub match_start: usize,
+    pub match_len: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct BlockSource {
