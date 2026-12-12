@@ -299,12 +299,15 @@ function bgValueToCss(bg: string): string {
   }
   if (v.startsWith("asset:")) {
     const rel = v.slice(6);
-    // convertFileSrc 把应用数据目录下的相对路径转成 WebView 可加载的 asset URL
-    const src = convertFileSrc(rel);
-    return `background-image:url("${src}");background-size:cover;background-position:center;background-repeat:no-repeat`;
+    // convertFileSrc 把应用数据目录下的文件路径转成 WebView 可加载的 asset URL。
+    // CSS url 必须用单引号：这里生成的值要塞进 style="..." 属性，双引号会提前截断属性，
+    // 这正是“背景图设置了但编辑器预览/导出 HTML 都不显示”的根因。
+    const src = convertFileSrc(rel).replace(/["']/g, "");
+    return `background-image:url('${src}');background-size:cover;background-position:center;background-repeat:no-repeat`;
   }
   if (/^data:image\//i.test(v) || /^https?:\/\//i.test(v)) {
-    return `background-image:url("${v.replace(/"/g, "")}");background-size:cover;background-position:center;background-repeat:no-repeat`;
+    const safe = v.replace(/["']/g, "");
+    return `background-image:url('${safe}');background-size:cover;background-position:center;background-repeat:no-repeat`;
   }
   return "";
 }
