@@ -134,6 +134,7 @@ pub fn run() {
             commands::library::library_delete_many,
             commands::library::library_clear,
             commands::compose::page_list,
+            commands::compose::notes_search,
             commands::compose::used_item_ids,
             commands::compose::page_create,
             commands::compose::page_rename,
