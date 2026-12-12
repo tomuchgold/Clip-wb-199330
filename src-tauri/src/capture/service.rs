@@ -75,7 +75,9 @@ pub async fn capture_once(
         Some(bytes) => Some(images::save_library_image(app_data_dir, bytes).await?),
         None => None,
     };
-    let id = clip_repo.insert_captured(&content, image_path.as_deref()).await?;
+    let id = clip_repo
+        .insert_captured(&content, image_path.as_deref())
+        .await?;
     let mut item = library_repo
         .get(id)
         .await?
@@ -102,7 +104,10 @@ pub async fn capture_once(
 fn read_clipboard(
     clipboard: &mut arboard::Clipboard,
     now: i64,
-) -> AppResult<(Option<CapturedContent>, Option<super::diagnostics::RawFingerprint>)> {
+) -> AppResult<(
+    Option<CapturedContent>,
+    Option<super::diagnostics::RawFingerprint>,
+)> {
     if let Ok(text) = clipboard.get_text() {
         if filter::text_ok(&text) {
             let bytes = text.as_bytes();
@@ -170,10 +175,7 @@ fn read_clipboard(
 pub async fn status(state: &AppState) -> AppResult<CaptureStatePayload> {
     let guard = state.capture.lock().await;
     let running = guard.is_some();
-    let paused = guard
-        .as_ref()
-        .map(|c| *c.pause.borrow())
-        .unwrap_or(false);
+    let paused = guard.as_ref().map(|c| *c.pause.borrow()).unwrap_or(false);
     drop(guard);
     // 诊断的 alive 以实际 controller 存在为准，避免探针/停止后状态残留。
     super::diagnostics::set_alive(running);
