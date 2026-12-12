@@ -16,7 +16,9 @@ pub async fn page_create(
     title: String,
     state: State<'_, AppState>,
 ) -> AppResult<Page> {
-    let page = ComposeService::new(state.pool.clone()).create_page(&title).await?;
+    let page = ComposeService::new(state.pool.clone())
+        .create_page(&title)
+        .await?;
     app.emit(COMPOSE_CHANGED, ())?;
     Ok(page)
 }
@@ -28,35 +30,37 @@ pub async fn page_rename(
     title: String,
     state: State<'_, AppState>,
 ) -> AppResult<()> {
-    ComposeService::new(state.pool.clone()).rename_page(id, &title).await?;
+    ComposeService::new(state.pool.clone())
+        .rename_page(id, &title)
+        .await?;
     app.emit(COMPOSE_CHANGED, ())?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn page_delete(
-    app: AppHandle,
-    id: i64,
-    state: State<'_, AppState>,
-) -> AppResult<()> {
-    ComposeService::new(state.pool.clone()).delete_page(id).await?;
+pub async fn page_delete(app: AppHandle, id: i64, state: State<'_, AppState>) -> AppResult<()> {
+    ComposeService::new(state.pool.clone())
+        .delete_page(id)
+        .await?;
     app.emit(COMPOSE_CHANGED, ())?;
     Ok(())
 }
 
 #[tauri::command]
 pub async fn used_item_ids(state: State<'_, AppState>) -> AppResult<Vec<i64>> {
-    ComposeService::new(state.pool.clone()).used_item_ids().await
+    ComposeService::new(state.pool.clone())
+        .used_item_ids()
+        .await
 }
 
 #[tauri::command]
-pub async fn block_list(
-    page_id: i64,
-    state: State<'_, AppState>,
-) -> AppResult<Vec<Block>> {
-    let mut blocks = ComposeService::new(state.pool.clone()).list_blocks(page_id).await?;
+pub async fn block_list(page_id: i64, state: State<'_, AppState>) -> AppResult<Vec<Block>> {
+    let mut blocks = ComposeService::new(state.pool.clone())
+        .list_blocks(page_id)
+        .await?;
     for block in &mut blocks {
-        block.image_path = crate::db::absolute_asset(&state.app_data_dir, block.image_path.as_deref());
+        block.image_path =
+            crate::db::absolute_asset(&state.app_data_dir, block.image_path.as_deref());
     }
     Ok(blocks)
 }
@@ -111,12 +115,10 @@ pub async fn block_set_free_layout(
 }
 
 #[tauri::command]
-pub async fn block_delete(
-    app: AppHandle,
-    id: i64,
-    state: State<'_, AppState>,
-) -> AppResult<()> {
-    ComposeService::new(state.pool.clone()).delete_block(id).await?;
+pub async fn block_delete(app: AppHandle, id: i64, state: State<'_, AppState>) -> AppResult<()> {
+    ComposeService::new(state.pool.clone())
+        .delete_block(id)
+        .await?;
     app.emit(COMPOSE_CHANGED, ())?;
     Ok(())
 }
