@@ -33,45 +33,52 @@ pub struct LicenseStatusV2 {
 }
 
 fn merge(local: LicenseStatus, online_state: OnlineStatus) -> LicenseStatusV2 {
-    // 本地可用（试用中或本地码有效）→ 保持原体验，source 标记来源。
-    let source = if local.activated {
-        "local-code"
-    } else if local.active {
-        "trial"
-    } else {
-        "online"
-    };
+    // 优先级：在线授权 > 本地永久码 > 本地试用 > 未授权。
+    // 用户在网站激活后，即使本地试用尚未到期，也应立即显示「已授权」，
+    // 否则会出现「网站已授权、软件仍显示试用剩余天数」的错觉。
     let active = local.active || online_state.online_active;
 
-    let (message, permanent, activated, trial_days_left, final_source) = if local.active {
-        (
-            local.message.clone(),
-            local.permanent,
-            local.activated,
-            local.trial_days_left,
-            source,
-        )
-    } else if online_state.online_active {
-        (
-            if online_state.online_mode == "licensed" {
-                "在线授权有效".to_string()
-            } else {
-                online_state.message.clone()
-            },
-            false,
-            true,
-            0,
-            "online",
-        )
-    } else {
-        (
-            "试用已结束，请在线登录并输入授权码，或使用本地激活码".to_string(),
-            false,
-            false,
-            0,
-            source,
-        )
-    };
+    let (message, permanent, activated, trial_days_left, final_source) =
+        if online_state.online_active {
+            // 在线授权优先：网站已激活就是真实授权状态。
+            (
+                if online_state.online_mode == "licensed" {
+                    "已授权".to_string()
+                } else {
+                    online_state.message.clone()
+                },
+                false,
+                true,
+                0,
+                "online",
+            )
+        } else if local.activated {
+            // 本地永久/临时码（离线兼容）。
+            (
+                local.message.clone(),
+                local.permanent,
+                true,
+                0,
+                "local-code",
+            )
+        } else if local.active {
+            // 本地试用中，且无在线授权。
+            (
+                local.message.clone(),
+                false,
+                false,
+                local.trial_days_left,
+                "trial",
+            )
+        } else {
+            (
+                "试用已结束，请在线登录并输入授权码，或使用本地激活码".to_string(),
+                false,
+                false,
+                0,
+                "none",
+            )
+        };
 
     LicenseStatusV2 {
         active,
@@ -225,9 +232,21 @@ mod tests {
     }
 
     #[test]
-    fn trial_before_expiry_wins() {
+    fn online_license_beats_local_trial() {
+        // 网站已授权时，即使本地试用未到期，也应显示「已授权」而非试用天数。
         let m = merge(local(true, false), online_state(true, "licensed"));
         assert!(m.active);
+        assert!(m.activated);
+        assert_eq!(m.source, "online");
+        assert_eq!(m.message, "已授权");
+        assert_eq!(m.trial_days_left, 0);
+    }
+
+    #[test]
+    fn local_trial_shows_when_no_online() {
+        let m = merge(local(true, false), online_state(false, "none"));
+        assert!(m.active);
+        assert!(!m.activated);
         assert_eq!(m.source, "trial");
         assert_eq!(m.trial_days_left, 10);
     }
@@ -244,6 +263,6 @@ mod tests {
     fn nothing_available_is_inactive() {
         let m = merge(local(false, false), online_state(false, "pending"));
         assert!(!m.active);
-        assert_eq!(m.source, "online");
+        assert_eq!(m.source, "none");
     }
 }
