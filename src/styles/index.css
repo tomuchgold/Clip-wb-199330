@@ -310,3 +310,10 @@ input {
 }
 .md-preview .md-block > :first-child { margin-top: 0; }
 .md-preview .md-block > :last-child { margin-bottom: 0; }
+
+/* 全局笔记搜索跳转后，目标块短暂闪烁提示 */
+@keyframes note-search-flash {
+  0%, 100% { box-shadow: none; }
+  30%, 70% { box-shadow: 0 0 0 3px var(--accent), 0 0 22px var(--accent-soft); }
+}
+.note-search-flash { animation: note-search-flash .5s ease-in-out 3; border-radius: 8px; }
