@@ -34,13 +34,13 @@ export const licenseApi = {
   /** 新接口：本地 + 在线合并状态 */
   statusV2: () => cmd<LicenseStatus>("license_status_v2"),
   configGet: () => cmd<OnlineConfig>("online_config_get"),
-  configSet: (apiBase: string) => cmd<OnlineConfig>("online_config_set", { api_base: apiBase }),
+  configSet: (apiBase: string) => cmd<OnlineConfig>("online_config_set", { apiBase }),
   test: () => cmd<string>("online_test"),
   register: (email: string, password: string) =>
     cmd<LicenseStatus>("online_register", { email, password }),
   login: (email: string, password: string) =>
     cmd<LicenseStatus>("online_login", { email, password }),
   activateOnline: (licenseKey: string) =>
-    cmd<LicenseStatus>("online_activate", { license_key: licenseKey }),
+    cmd<LicenseStatus>("online_activate", { licenseKey }),
   logout: () => cmd<LicenseStatus>("online_logout"),
 };
