@@ -4,10 +4,10 @@ use super::export::pdf::PdfExporter;
 use super::export::{ExportContext, Exporter};
 use crate::compose::service::ComposeService;
 use crate::compose::types::{Block, BlockType, Page};
-use base64::{engine::general_purpose::STANDARD, Engine as _};
 use crate::db::block_source_repo::NewBlockSource;
 use crate::error::{AppError, AppResult};
 use crate::library::service::LibraryService;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -49,9 +49,10 @@ impl BridgeService {
 
         let (kind, content_text, image_path) = match item.kind {
             crate::library::types::ItemKind::Image => {
-                let relative = item.image_path.as_deref().ok_or_else(|| {
-                    AppError::Invalid("图片素材缺少资源文件".into())
-                })?;
+                let relative = item
+                    .image_path
+                    .as_deref()
+                    .ok_or_else(|| AppError::Invalid("图片素材缺少资源文件".into()))?;
                 (
                     BlockType::Image,
                     None,
@@ -92,8 +93,8 @@ impl BridgeService {
 
         // arboard 句柄不是 Send，限定在代码块内读取，避免跨 await。
         let pasted = {
-            let mut clipboard = arboard::Clipboard::new()
-                .map_err(|e| AppError::Clipboard(e.to_string()))?;
+            let mut clipboard =
+                arboard::Clipboard::new().map_err(|e| AppError::Clipboard(e.to_string()))?;
             if let Ok(text) = clipboard.get_text() {
                 if !text.trim().is_empty() {
                     Some(text)
@@ -114,8 +115,8 @@ impl BridgeService {
 
         // 文字为空则取图片
         let image_png = {
-            let mut clipboard = arboard::Clipboard::new()
-                .map_err(|e| AppError::Clipboard(e.to_string()))?;
+            let mut clipboard =
+                arboard::Clipboard::new().map_err(|e| AppError::Clipboard(e.to_string()))?;
             match clipboard.get_image() {
                 Ok(image) => {
                     let raw = image.bytes.as_ref();
@@ -127,7 +128,8 @@ impl BridgeService {
                     .ok_or_else(|| AppError::Clipboard("剪贴板图片尺寸无效".into()))?;
                     let dynamic = image::DynamicImage::ImageRgba8(rgba);
                     let mut png = Vec::new();
-                    dynamic.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+                    dynamic
+                        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
                     Some(png)
                 }
                 Err(_) => None,
@@ -192,8 +194,7 @@ impl BridgeService {
             .unwrap_or("")
             .to_ascii_lowercase();
         let allowed = [
-            "png", "jpg", "jpeg", "gif", "webp", "bmp",
-            "mp3", "m4a", "wav", "ogg", "flac", "aac",
+            "png", "jpg", "jpeg", "gif", "webp", "bmp", "mp3", "m4a", "wav", "ogg", "flac", "aac",
             "mp4", "webm", "mov", "m4v", "mkv", "avi",
         ];
         if !allowed.contains(&ext.as_str()) {
@@ -206,7 +207,12 @@ impl BridgeService {
         }
         tokio::fs::copy(src, &target).await?;
         self.compose
-            .create_block(page_id, BlockType::Image, None, Some(relative.replace('\\', "/")))
+            .create_block(
+                page_id,
+                BlockType::Image,
+                None,
+                Some(relative.replace('\\', "/")),
+            )
             .await
     }
 
@@ -238,13 +244,28 @@ impl BridgeService {
                     if let Some((ext, b64)) = media {
                         image_rel = Some(self.save_base64_asset(&ext, &b64).await?);
                     }
-                    if text.trim().is_empty() && image_rel.is_none() {
+                    // 导出 HTML 的 .md-block 上带着背景图/背景色/对齐，导入时必须还原成块首指令，
+                    // 否则“从本地打开”后背景图会彻底丢失。
+                    let (bg, align) = extract_style_directives(&fragment);
+                    let mut directives = String::new();
+                    if let Some(background) = bg {
+                        let value = if background.starts_with("data:image/") {
+                            format!("asset:{}", self.save_background_asset(&background).await?)
+                        } else {
+                            background
+                        };
+                        directives.push_str(&format!("@bg {value}\n"));
+                    }
+                    if let Some(align) = align {
+                        directives.push_str(&format!("@align {align}\n"));
+                    }
+                    if text.trim().is_empty() && image_rel.is_none() && directives.is_empty() {
                         continue;
                     }
-                    let content = if text.trim().is_empty() {
+                    let content = if directives.is_empty() && text.trim().is_empty() {
                         None
                     } else {
-                        Some(text)
+                        Some(format!("{directives}{text}"))
                     };
                     self.compose
                         .create_block(page.id, BlockType::Text, content, image_rel)
@@ -276,6 +297,23 @@ impl BridgeService {
         }
         tokio::fs::write(&target, bytes).await?;
         Ok(relative.replace('\\', "/"))
+    }
+
+    /// 导入 HTML 时，把 .md-block 背景图 data URI 落成 app data 文件，
+    /// 返回前端 convertFileSrc 可直接使用的绝对路径（与 asset_store_background 一致）。
+    async fn save_background_asset(&self, data_uri: &str) -> AppResult<String> {
+        let (ext, b64) = parse_data_uri(data_uri)
+            .ok_or_else(|| AppError::Invalid("背景图片数据格式无效".into()))?;
+        let bytes = STANDARD
+            .decode(b64.trim())
+            .map_err(|e| AppError::Invalid(format!("背景图片数据解析失败：{e}")))?;
+        let relative = format!("assets/backgrounds/{}.{}", Uuid::new_v4(), ext);
+        let target = self.app_data_dir.join(&relative);
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::write(&target, bytes).await?;
+        Ok(target.to_string_lossy().replace('\\', "/"))
     }
 
     async fn copy_block_image(&self, relative: &str) -> AppResult<String> {
@@ -350,7 +388,8 @@ impl BridgeService {
             .get_block(block_id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("块 #{block_id}")))?;
-        updated.image_path = crate::db::absolute_asset(&self.app_data_dir, updated.image_path.as_deref());
+        updated.image_path =
+            crate::db::absolute_asset(&self.app_data_dir, updated.image_path.as_deref());
         Ok(updated)
     }
 
@@ -386,7 +425,8 @@ impl BridgeService {
             .get_block(block_id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("块 #{block_id}")))?;
-        updated.image_path = crate::db::absolute_asset(&self.app_data_dir, updated.image_path.as_deref());
+        updated.image_path =
+            crate::db::absolute_asset(&self.app_data_dir, updated.image_path.as_deref());
         Ok(updated)
     }
 
@@ -563,7 +603,9 @@ fn crop_center(img: &image::DynamicImage, target_w: f64, target_h: f64) -> image
 /// 从完整 HTML 文档中提取 body 内的片段，作为剪贴板的 HTML 内容。
 fn extract_body(html: &str) -> String {
     let lower = html.to_ascii_lowercase();
-    let start = lower.find("<body").and_then(|i| lower[i..].find('>').map(|j| i + j + 1));
+    let start = lower
+        .find("<body")
+        .and_then(|i| lower[i..].find('>').map(|j| i + j + 1));
     let end = lower.find("</body>");
     match (start, end) {
         (Some(s), Some(e)) if s <= e => html[s..e].trim().to_string(),
@@ -649,6 +691,67 @@ fn parse_data_uri(uri: &str) -> Option<(String, String)> {
         _ => "png",
     };
     Some((ext.to_string(), payload.to_string()))
+}
+
+/// 从导出 HTML 的 .md-block 容器上还原块首指令：背景图 / 背景色 / 渐变 / 对齐。
+/// 导出端 render_markdown 把 @bg / @align 写在这个容器的 style 上；
+/// 之前导入端完全忽略它，导致本地打开导出的 HTML 后背景图丢失。
+fn extract_style_directives(fragment: &str) -> (Option<String>, Option<String>) {
+    let Some(mark) = fragment.find("class=\"md-block\"") else {
+        return (None, None);
+    };
+    let Some(start) = fragment[..mark].rfind('<') else {
+        return (None, None);
+    };
+    let Some(end_rel) = fragment[mark..].find('>') else {
+        return (None, None);
+    };
+    let tag = &fragment[start..mark + end_rel + 1];
+    let Some(style) = attr_value(tag, "style") else {
+        return (None, None);
+    };
+    let style = unescape_html(&style);
+    let mut bg = None;
+    let mut align = None;
+
+    // data URI 自身含分号（data:image/png;base64,...），不能按 ';' 粗暴拆分整条 style。
+    // 先在完整字符串里定位 background-image，再按 url(...) 的右括号收口。
+    if let Some(pos) = style.find("background-image:") {
+        let v = style[pos + "background-image:".len()..].trim_start();
+        if let Some(rest) = v.strip_prefix("url(") {
+            if let Some(close) = rest.find(')') {
+                let url = rest[..close].trim().trim_matches(|c| c == '\'' || c == '"');
+                if url.starts_with("data:image/")
+                    || url.starts_with("http://")
+                    || url.starts_with("https://")
+                {
+                    bg = Some(url.to_string());
+                }
+            }
+        } else if v.starts_with("linear-gradient(")
+            || v.starts_with("radial-gradient(")
+            || v.starts_with("conic-gradient(")
+        {
+            let end = v.find(';').unwrap_or(v.len());
+            bg = Some(v[..end].trim().to_string());
+        }
+    }
+
+    for decl in style.split(';') {
+        let decl = decl.trim();
+        if let Some(v) = decl.strip_prefix("background-color:") {
+            let v = v.trim();
+            if v.starts_with('#') {
+                bg = Some(v.to_string());
+            }
+        } else if let Some(v) = decl.strip_prefix("text-align:") {
+            let v = v.trim();
+            if matches!(v, "left" | "center" | "right" | "justify") {
+                align = Some(v.to_string());
+            }
+        }
+    }
+    (bg, align)
 }
 
 /// 把导出的 HTML 片段反向还原成轻量 Markdown，同时抽出内嵌图片。
@@ -886,9 +989,7 @@ fn html_text(s: &str) -> String {
 
 /// HTML 属性值转义（含引号）
 fn html_attr(s: &str) -> String {
-    html_text(s)
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
+    html_text(s).replace('"', "&quot;").replace('\'', "&#39;")
 }
 
 #[cfg(test)]
@@ -912,7 +1013,10 @@ mod import_tests {
         let (md, media) = html_to_markdown(&parts[0].1);
         assert!(md.contains("## 小结"), "标题应还原为 ## : {md}");
         assert!(md.contains("正文**重点**"), "粗体应还原: {md}");
-        assert!(md.contains("- 甲") && md.contains("- 乙"), "列表应还原: {md}");
+        assert!(
+            md.contains("- 甲") && md.contains("- 乙"),
+            "列表应还原: {md}"
+        );
         assert!(media.is_none());
     }
 
@@ -935,10 +1039,28 @@ mod import_tests {
         let (md, media) = html_to_markdown(doc);
         assert!(md.contains("## 标题"), "{md}");
         assert!(md.contains("**粗**") && md.contains("*斜*"), "{md}");
-        assert!(md.contains("__下划线__") && md.contains("~~删除线~~"), "{md}");
-        assert!(md.contains("size:24") && md.contains("color:#e11d48"), "{md}");
+        assert!(
+            md.contains("__下划线__") && md.contains("~~删除线~~"),
+            "{md}"
+        );
+        assert!(
+            md.contains("size:24") && md.contains("color:#e11d48"),
+            "{md}"
+        );
         // 表格还原为 TSV，重新打开就是可点格子的真表格
         assert!(md.contains("A\tB") && md.contains("1\t2"), "表格: {md}");
         assert!(media.is_none());
+    }
+
+    #[test]
+    fn exported_block_style_is_restored() {
+        let doc = r#"<div class="block text"><div class="md-block" style="background-image:url('data:image/png;base64,AAAA');background-size:cover;text-align:center"><p>带背景</p></div></div>"#;
+        let (bg, align) = extract_style_directives(doc);
+        assert_eq!(bg.as_deref(), Some("data:image/png;base64,AAAA"));
+        assert_eq!(align.as_deref(), Some("center"));
+
+        let (text, media) = html_to_markdown(doc);
+        assert!(text.contains("带背景"));
+        assert!(media.is_none(), "背景图不应被误当成正文图片抽出");
     }
 }
