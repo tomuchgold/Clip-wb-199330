@@ -43,9 +43,22 @@ pub fn run() {
 
             log("步骤: 解析 app_data_dir");
             let data_dir = app.path().app_data_dir()?;
-            log(format!("步骤: 初始化数据库 {:?}", data_dir.join("clipcraft.sqlite")));
-            let pool = tauri::async_runtime::block_on(db::init_pool(&data_dir.join("clipcraft.sqlite")))?;
+            log(format!(
+                "步骤: 初始化数据库 {:?}",
+                data_dir.join("clipcraft.sqlite")
+            ));
+            let pool =
+                tauri::async_runtime::block_on(db::init_pool(&data_dir.join("clipcraft.sqlite")))?;
             log("步骤: 数据库完成");
+
+            // 旧版本背景图写的是相对路径，前端同步渲染解析不到；启动时升级为绝对路径。
+            match tauri::async_runtime::block_on(db::migrate_legacy_background_paths(
+                &pool, &data_dir,
+            )) {
+                Ok(n) if n > 0 => log(format!("步骤: 升级历史背景图路径 {n} 条")),
+                Ok(_) => {}
+                Err(err) => log(format!("警告: 背景图路径升级失败（非致命）: {err}")),
+            }
 
             // 原料始终持久化保存在本机数据库，启动时绝不清空。
             // 已永久移除"关闭开关则启动时清空历史原料"的逻辑——那是不可逆破坏，
@@ -55,9 +68,14 @@ pub fn run() {
             // 顺手纠正旧版本可能残留的 library.persistRaw=false，避免误导。
             {
                 use crate::db::settings_repo::SettingsRepository;
-                let settings_repo = crate::db::settings_repo::SqliteSettingsRepository::new(pool.clone());
-                if let Ok(Some(_)) = tauri::async_runtime::block_on(settings_repo.get("library.persistRaw")) {
-                    if let Err(err) = tauri::async_runtime::block_on(settings_repo.set("library.persistRaw", "true")) {
+                let settings_repo =
+                    crate::db::settings_repo::SqliteSettingsRepository::new(pool.clone());
+                if let Ok(Some(_)) =
+                    tauri::async_runtime::block_on(settings_repo.get("library.persistRaw"))
+                {
+                    if let Err(err) = tauri::async_runtime::block_on(
+                        settings_repo.set("library.persistRaw", "true"),
+                    ) {
                         log(format!("警告: 纠正残留设置失败（非致命）: {err}"));
                     }
                 }
