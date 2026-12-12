@@ -33,7 +33,8 @@ impl LibraryRepository for SqliteLibraryRepository {
         if let Some(text) = &query.text {
             if !text.trim().is_empty() {
                 let pattern = format!("%{}%", text.trim());
-                qb.push(" AND (content_text LIKE ").push_bind(pattern.clone());
+                qb.push(" AND (content_text LIKE ")
+                    .push_bind(pattern.clone());
                 qb.push(" OR content_html LIKE ").push_bind(pattern.clone());
                 qb.push(" OR source_app LIKE ").push_bind(pattern);
                 qb.push(")");
@@ -49,7 +50,8 @@ impl LibraryRepository for SqliteLibraryRepository {
             .push_bind(query.limit.unwrap_or(200));
         qb.push(" OFFSET ").push_bind(query.offset.unwrap_or(0));
 
-        Ok(qb.build_query_as::<LibraryItem>()
+        Ok(qb
+            .build_query_as::<LibraryItem>()
             .fetch_all(&self.pool)
             .await?)
     }
@@ -79,7 +81,8 @@ impl LibraryRepository for SqliteLibraryRepository {
             separated.push_bind(*id);
         }
         separated.push_unseparated(")");
-        Ok(qb.build_query_as::<LibraryItem>()
+        Ok(qb
+            .build_query_as::<LibraryItem>()
             .fetch_all(&self.pool)
             .await?)
     }
@@ -110,7 +113,8 @@ impl LibraryRepository for SqliteLibraryRepository {
         }
         let now = crate::db::now_ms();
         let mut qb = QueryBuilder::<Sqlite>::new("UPDATE clipboard_items SET deleted_at = ");
-        qb.push_bind(now).push(" WHERE deleted_at IS NULL AND id IN (");
+        qb.push_bind(now)
+            .push(" WHERE deleted_at IS NULL AND id IN (");
         {
             let mut separated = qb.separated(", ");
             for id in ids {
