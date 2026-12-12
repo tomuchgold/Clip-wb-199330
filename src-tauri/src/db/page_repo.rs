@@ -34,12 +34,12 @@ impl PageRepository for SqlitePageRepository {
     }
 
     async fn get(&self, id: i64) -> AppResult<Option<Page>> {
-        Ok(sqlx::query_as::<_, Page>(&format!(
-            "SELECT {COLUMNS} FROM pages WHERE id = ?"
-        ))
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?)
+        Ok(
+            sqlx::query_as::<_, Page>(&format!("SELECT {COLUMNS} FROM pages WHERE id = ?"))
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
     }
 
     async fn create(&self, title: &str, now: i64) -> AppResult<Page> {
