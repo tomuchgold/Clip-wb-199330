@@ -49,13 +49,26 @@ struct Run {
 
 fn run_props(s: &RunStyle) -> String {
     let mut p = String::new();
-    if s.bold { p.push_str("<w:b/>"); }
-    if s.italic { p.push_str("<w:i/>"); }
-    if s.underline { p.push_str("<w:u w:val=\"single\"/>"); }
-    if s.strike { p.push_str("<w:strike/>"); }
-    if s.highlight { p.push_str("<w:highlight w:val=\"yellow\"/>"); }
+    if s.bold {
+        p.push_str("<w:b/>");
+    }
+    if s.italic {
+        p.push_str("<w:i/>");
+    }
+    if s.underline {
+        p.push_str("<w:u w:val=\"single\"/>");
+    }
+    if s.strike {
+        p.push_str("<w:strike/>");
+    }
+    if s.highlight {
+        p.push_str("<w:highlight w:val=\"yellow\"/>");
+    }
     if let Some(sz) = s.size {
-        p.push_str(&format!("<w:sz w:val=\"{}\"/><w:szCs w:val=\"{}\"/>", sz, sz));
+        p.push_str(&format!(
+            "<w:sz w:val=\"{}\"/><w:szCs w:val=\"{}\"/>",
+            sz, sz
+        ));
     }
     if let Some(c) = &s.color {
         p.push_str(&format!("<w:color w:val=\"{}\"/>", c));
@@ -95,7 +108,10 @@ fn para(runs: &[Run], style: Option<&str>) -> String {
 }
 
 fn plain_runs(text: &str) -> Vec<Run> {
-    vec![Run { text: text.to_string(), style: RunStyle::default() }]
+    vec![Run {
+        text: text.to_string(),
+        style: RunStyle::default(),
+    }]
 }
 
 /// 把 {size:24;color:#e11d48;font:楷体} 解析为 run 样式。
@@ -117,7 +133,9 @@ fn style_from_spec(spec: &str, base: &RunStyle) -> RunStyle {
             "color" => {
                 let hex = value.trim_start_matches('#');
                 let full = if hex.len() == 3 {
-                    hex.chars().map(|c| format!("{}{}", c, c)).collect::<String>()
+                    hex.chars()
+                        .map(|c| format!("{}{}", c, c))
+                        .collect::<String>()
                 } else {
                     hex.to_string()
                 };
@@ -153,21 +171,45 @@ fn parse_inline(src: &str, base: &RunStyle) -> Vec<Run> {
             if s.is_char_boundary(i + 1) && s.is_char_boundary(i + 2) {
                 let two = &s[i..i + 2];
                 let st = match two {
-                    "**" => Some(RunStyle { bold: true, ..Default::default() }),
-                    "__" => Some(RunStyle { underline: true, ..Default::default() }),
-                    "~~" => Some(RunStyle { strike: true, ..Default::default() }),
-                    "==" => Some(RunStyle { highlight: true, ..Default::default() }),
+                    "**" => Some(RunStyle {
+                        bold: true,
+                        ..Default::default()
+                    }),
+                    "__" => Some(RunStyle {
+                        underline: true,
+                        ..Default::default()
+                    }),
+                    "~~" => Some(RunStyle {
+                        strike: true,
+                        ..Default::default()
+                    }),
+                    "==" => Some(RunStyle {
+                        highlight: true,
+                        ..Default::default()
+                    }),
                     _ => None,
                 };
                 if let Some(style) = st {
                     if let Some(end) = s[i + 2..].find(two) {
-                        found = Some((i + 2 + end + 2, Mark::Double(two.chars().next().unwrap(), style)));
+                        found = Some((
+                            i + 2 + end + 2,
+                            Mark::Double(two.chars().next().unwrap(), style),
+                        ));
                     }
                 }
             }
             if found.is_none() && ch == '*' && s.is_char_boundary(i + 1) {
                 if let Some(end) = s[i + 1..].find('*') {
-                    found = Some((i + 1 + end + 1, Mark::Single('*', RunStyle { italic: true, ..Default::default() })));
+                    found = Some((
+                        i + 1 + end + 1,
+                        Mark::Single(
+                            '*',
+                            RunStyle {
+                                italic: true,
+                                ..Default::default()
+                            },
+                        ),
+                    ));
                 }
             }
             if found.is_none() && ch == '`' && s.is_char_boundary(i + 1) {
@@ -184,10 +226,7 @@ fn parse_inline(src: &str, base: &RunStyle) -> Vec<Run> {
                     if s.is_char_boundary(spec_end + 1) {
                         if let Some(close) = s[spec_end + 1..].find("{/}") {
                             let close = spec_end + 1 + close;
-                            found = Some((
-                                close + 3,
-                                Mark::Styled(s[i + 1..spec_end].to_string()),
-                            ));
+                            found = Some((close + 3, Mark::Styled(s[i + 1..spec_end].to_string())));
                         }
                     }
                 }
@@ -218,11 +257,17 @@ fn parse_inline(src: &str, base: &RunStyle) -> Vec<Run> {
     }
 
     match find_first(src) {
-        None => vec![Run { text: src.to_string(), style: base.clone() }],
+        None => vec![Run {
+            text: src.to_string(),
+            style: base.clone(),
+        }],
         Some((pos, total_len, mark)) => {
             let mut out = Vec::new();
             if pos > 0 {
-                out.push(Run { text: src[..pos].to_string(), style: base.clone() });
+                out.push(Run {
+                    text: src[..pos].to_string(),
+                    style: base.clone(),
+                });
             }
             let (body, rest, inner_style) = match mark {
                 Mark::Double(_, st) => {
@@ -296,9 +341,8 @@ fn cells(line: &str) -> Vec<String> {
 fn is_sep(line: &str) -> bool {
     let c = cells(line);
     !c.is_empty()
-        && c.iter().all(|x| {
-            x.len() >= 3 && x.chars().all(|ch| ch == '-' || ch == ':')
-        })
+        && c.iter()
+            .all(|x| x.len() >= 3 && x.chars().all(|ch| ch == '-' || ch == ':'))
 }
 
 fn parse_blocks(text: &str) -> Vec<MdBlock> {
@@ -326,11 +370,17 @@ fn parse_blocks(text: &str) -> Vec<MdBlock> {
                 code.push('\n');
                 i += 1;
             }
-            if i < lines.len() { i += 1; }
+            if i < lines.len() {
+                i += 1;
+            }
             out.push(MdBlock::Code(code));
             continue;
         }
-        if t.starts_with('|') && i + 1 < lines.len() && lines[i + 1].trim().starts_with('|') && is_sep(lines[i + 1]) {
+        if t.starts_with('|')
+            && i + 1 < lines.len()
+            && lines[i + 1].trim().starts_with('|')
+            && is_sep(lines[i + 1])
+        {
             let head = cells(t);
             i += 2;
             let mut rows = Vec::new();
@@ -341,18 +391,24 @@ fn parse_blocks(text: &str) -> Vec<MdBlock> {
             out.push(MdBlock::Table(head, rows));
             continue;
         }
-        if t.starts_with("### ") { out.push(MdBlock::Heading(3, t[4..].to_string())); }
-        else if t.starts_with("## ") { out.push(MdBlock::Heading(2, t[3..].to_string())); }
-        else if t.starts_with("# ") { out.push(MdBlock::Heading(2, t[2..].to_string())); }
-        else if t.starts_with("> ") { out.push(MdBlock::Quote(t[2..].to_string())); }
-        else if t == "-" || t.starts_with("- ") {
+        if t.starts_with("### ") {
+            out.push(MdBlock::Heading(3, t[4..].to_string()));
+        } else if t.starts_with("## ") {
+            out.push(MdBlock::Heading(2, t[3..].to_string()));
+        } else if t.starts_with("# ") {
+            out.push(MdBlock::Heading(2, t[2..].to_string()));
+        } else if t.starts_with("> ") {
+            out.push(MdBlock::Quote(t[2..].to_string()));
+        } else if t == "-" || t.starts_with("- ") {
             let mut items = Vec::new();
             while i < lines.len() {
                 let x = lines[i].trim();
                 if x == "-" || x.starts_with("- ") {
                     items.push(x.trim_start_matches('-').trim_start().to_string());
                     i += 1;
-                } else { break; }
+                } else {
+                    break;
+                }
             }
             out.push(MdBlock::List(items));
             continue;
@@ -390,7 +446,9 @@ fn table_xml(head: &[String], rows: &[Vec<String>]) -> String {
         for cell in row {
             let mut runs = parse_inline(cell, &RunStyle::default());
             if ri == 0 {
-                for r in &mut runs { r.style.bold = true; }
+                for r in &mut runs {
+                    r.style.bold = true;
+                }
             }
             s.push_str("<w:tc><w:tcPr><w:tcW w:w=\"2600\" w:type=\"dxa\"/><w:vAlign w:val=\"center\"/></w:tcPr>");
             s.push_str(&para(&runs, None));
@@ -418,7 +476,10 @@ fn code_para(text: &str) -> String {
     let mut out = String::new();
     for line in text.trim_end_matches('\n').split('\n') {
         out.push_str(&para(
-            &[Run { text: line.to_string(), style: st.clone() }],
+            &[Run {
+                text: line.to_string(),
+                style: st.clone(),
+            }],
             Some("CodeBlock"),
         ));
     }
@@ -600,11 +661,17 @@ impl Exporter for DocxExporter {
         ));
         let mut pic_id = 1usize;
 
-        body.push_str(&para(&[Run { text: page.title.clone(), style: RunStyle {
-            bold: true,
-            size: Some(48),
-            ..Default::default()
-        } }], Some("Heading1")));
+        body.push_str(&para(
+            &[Run {
+                text: page.title.clone(),
+                style: RunStyle {
+                    bold: true,
+                    size: Some(48),
+                    ..Default::default()
+                },
+            }],
+            Some("Heading1"),
+        ));
 
         // 自由层图片脱离流式；Word 本身是流式文档，无法表达绝对坐标，
         // 这里按 z 层级顺序追加到文末，并明确标注，避免顺序错乱。
@@ -621,11 +688,18 @@ impl Exporter for DocxExporter {
                         match md {
                             MdBlock::Heading(level, t) => {
                                 let style = if level >= 3 { "Heading2" } else { "Heading1" };
-                                body.push_str(&para(&parse_inline(&t, &RunStyle::default()), Some(style)));
+                                body.push_str(&para(
+                                    &parse_inline(&t, &RunStyle::default()),
+                                    Some(style),
+                                ));
                             }
-                            MdBlock::Para(t) => body.push_str(&para(&parse_inline(&t, &RunStyle::default()), None)),
+                            MdBlock::Para(t) => {
+                                body.push_str(&para(&parse_inline(&t, &RunStyle::default()), None))
+                            }
                             MdBlock::List(items) => {
-                                for item in items { body.push_str(&list_para(&item)); }
+                                for item in items {
+                                    body.push_str(&list_para(&item));
+                                }
                             }
                             MdBlock::Quote(t) => body.push_str(&quote_para(&t)),
                             MdBlock::Code(c) => body.push_str(&code_para(&c)),
@@ -668,7 +742,10 @@ impl Exporter for DocxExporter {
                                     pic_id += 1;
                                 }
                                 None => {
-                                    body.push_str(&para(&plain_runs("（音频文件，Word 文档中不内嵌）"), None));
+                                    body.push_str(&para(
+                                        &plain_runs("（音频文件，Word 文档中不内嵌）"),
+                                        None,
+                                    ));
                                 }
                             }
                         }
@@ -720,18 +797,25 @@ impl Exporter for DocxExporter {
         let options = SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
             .unix_permissions(0o644);
-        let add = |zip: &mut ZipWriter<Cursor<Vec<u8>>>, name: &str, content: &[u8]| -> AppResult<()> {
-            zip.start_file(name, options).map_err(|e| AppError::Invalid(format!("docx 打包失败: {e}")))?;
-            zip.write_all(content).map_err(|e| AppError::Invalid(format!("docx 写入失败: {e}")))?;
-            Ok(())
-        };
+        let add =
+            |zip: &mut ZipWriter<Cursor<Vec<u8>>>, name: &str, content: &[u8]| -> AppResult<()> {
+                zip.start_file(name, options)
+                    .map_err(|e| AppError::Invalid(format!("docx 打包失败: {e}")))?;
+                zip.write_all(content)
+                    .map_err(|e| AppError::Invalid(format!("docx 写入失败: {e}")))?;
+                Ok(())
+            };
         add(&mut zip, "[Content_Types].xml", CONTENT_TYPES.as_bytes())?;
         add(&mut zip, "_rels/.rels", ROOT_RELS.as_bytes())?;
         add(&mut zip, "word/document.xml", document.as_bytes())?;
         add(&mut zip, "word/styles.xml", styles_xml().as_bytes())?;
         add(&mut zip, "word/numbering.xml", numbering_xml().as_bytes())?;
         add(&mut zip, "word/_rels/document.xml.rels", rels.as_bytes())?;
-        add(&mut zip, "docProps/core.xml", core_xml(&page.title).as_bytes())?;
+        add(
+            &mut zip,
+            "docProps/core.xml",
+            core_xml(&page.title).as_bytes(),
+        )?;
         add(&mut zip, "docProps/app.xml", APP_XML.as_bytes())?;
         for (name, bytes) in &media {
             add(&mut zip, &format!("word/media/{}", name), bytes)?;
@@ -815,7 +899,11 @@ mod docx_tests {
             id,
             page_id: 1,
             kind,
-            content_text: if text.is_empty() { None } else { Some(text.into()) },
+            content_text: if text.is_empty() {
+                None
+            } else {
+                Some(text.into())
+            },
             image_path: None,
             sort_key: id as f64,
             free_layer: 0,
@@ -834,9 +922,14 @@ mod docx_tests {
             mk(5, BlockType::Divider, ""),
             mk(6, BlockType::Text, "段落结尾，链接示例：[官网](https://example.com)"),
         ];
-        let ctx = ExportContext { app_data_dir: std::env::temp_dir() };
+        let ctx = ExportContext {
+            app_data_dir: std::env::temp_dir(),
+        };
         let out = std::env::temp_dir().join("clip19933027884-导出示例.docx");
-        DocxExporter.export(&page, &blocks, &out, &ctx).await.expect("docx 生成失败");
+        DocxExporter
+            .export(&page, &blocks, &out, &ctx)
+            .await
+            .expect("docx 生成失败");
         assert!(out.exists());
         // 供本地人工校验用：能写就复制一份到工作区，CI 上写不进去也无所谓
         let _ = std::fs::copy(&out, "/workspace/clip19933027884-导出示例.docx");
