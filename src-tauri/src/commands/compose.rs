@@ -1,5 +1,5 @@
 use crate::compose::service::ComposeService;
-use crate::compose::types::{Block, BlockType, Page};
+use crate::compose::types::{Block, BlockType, NoteSearchHit, Page};
 use crate::error::AppResult;
 use crate::events::COMPOSE_CHANGED;
 use crate::state::AppState;
@@ -44,6 +44,17 @@ pub async fn page_delete(app: AppHandle, id: i64, state: State<'_, AppState>) ->
         .await?;
     app.emit(COMPOSE_CHANGED, ())?;
     Ok(())
+}
+
+/// 全局搜索所有笔记（标题 + 正文），返回命中片段与跳转定位信息。
+#[tauri::command]
+pub async fn notes_search(
+    query: String,
+    state: State<'_, AppState>,
+) -> AppResult<Vec<NoteSearchHit>> {
+    ComposeService::new(state.pool.clone())
+        .search_notes(&query, 200)
+        .await
 }
 
 #[tauri::command]
